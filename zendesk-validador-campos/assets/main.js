@@ -19,6 +19,7 @@
   var ultimoAviso = {}; // campo -> último valor que gerou aviso (evita repetir toast)
   var timers = {};
   var contexto = null; // { grupos, funcoes } do agente logado; null = desconhecido (aplica todas)
+  var log = { ativo: false, objeto: '' }; // registro de bloqueios num objeto personalizado do Zendesk
 
   // ------------------------------------------------------------ util
 
@@ -86,7 +87,7 @@
 
   // Lê valor, visibilidade, formulário e status de uma só vez.
   function lerTicket() {
-    var paths = ['ticket.form.id', 'ticket.status', 'ticket.assignee.group'];
+    var paths = ['ticket.form.id', 'ticket.status', 'ticket.assignee.group', 'ticket.id'];
     var usaSolicitante = regras.some(ehSolicitante);
     if (usaSolicitante) paths.push('ticket.requester', 'currentUser.id');
     regras.forEach(function (r) {
@@ -124,6 +125,8 @@
       var grupo = res['ticket.assignee.group'];
       return {
         grupoTicket: grupo && grupo.id ? String(grupo.id) : '',
+        grupoNome: grupo && grupo.name ? String(grupo.name) : '',
+        ticketId: res['ticket.id'] ? String(res['ticket.id']) : '',
         formulario: res['ticket.form.id'] ? String(res['ticket.form.id']) : '',
         status: res['ticket.status'] || '',
         campos: campos,
@@ -248,6 +251,7 @@
       var bloqueios = lista.filter(function (i) { return i.bloqueia; });
       if (bloqueios.length) {
         abrirJanelaDeErros(bloqueios);
+        registrarBloqueios(bloqueios, estado);
         var nomes = bloqueios.map(function (i) { return nomeDaRegra(i.regra); });
         var msg = bloqueios.length === 1
           ? 'Ticket não salvo. Corrija o campo ' + nomes[0] + ': ' + bloqueios[0].resultado.erro
@@ -266,8 +270,66 @@
     }, function (e) {
       // Falha ao ler o ticket: não trava o agente por erro do próprio app.
       console.error('[Validador de Campos] erro ao validar no salvamento', e);
+      registrar([{ evento: 'erro_app', erro: 'Erro ao validar no salvamento: ' + (e && e.message ? e.message : String(e)) }]);
       return true;
     });
+  }
+
+  // ------------------------------------------------------------ log de bloqueios
+
+  // Grava no objeto personalizado. Nunca atrasa nem trava o agente: falhas só vão para o console.
+  var agenteLog = null;
+  var falhasLog = 0;
+  function registrar(itens) {
+    if (!log.ativo || !log.objeto || falhasLog >= 3) return Promise.resolve();
+    var agora = Math.floor(Date.now() / 1000);
+    var pegarAgente = agenteLog ? Promise.resolve(agenteLog)
+      : client.get(['currentUser.id', 'currentUser.name', 'currentUser.groups']).then(function (r) {
+        agenteLog = {
+          id: String(r['currentUser.id'] || ''),
+          nome: String(r['currentUser.name'] || ''),
+          grupos: (r['currentUser.groups'] || []).map(function (g) { return g.name; }).filter(Boolean).join(' | ')
+        };
+        return agenteLog;
+      }).catch(function () { return { id: '', nome: '' }; });
+    return pegarAgente.then(function (ag) {
+      return Promise.all(itens.map(function (it) {
+        var campos = Object.assign({ ts: agora, agente_id: ag.id, agente_nome: ag.nome, agente_grupos: ag.grupos }, it);
+        Object.keys(campos).forEach(function (k) {
+          if (campos[k] === undefined || campos[k] === null || campos[k] === '') delete campos[k];
+          else if (typeof campos[k] === 'string') campos[k] = campos[k].slice(0, k === 'agente_grupos' || k === 'erro' ? 1000 : 250);
+        });
+        var nome = (it.evento === 'erro_app' ? 'Erro do app' : (it.campo_nome || 'Bloqueio')) +
+          (it.ticket_id ? ' · #' + it.ticket_id : ' · ticket novo');
+        return client.request({
+          url: '/api/v2/custom_objects/' + encodeURIComponent(log.objeto) + '/records',
+          type: 'POST',
+          contentType: 'application/json',
+          data: JSON.stringify({ custom_object_record: { name: nome.slice(0, 120), custom_object_fields: campos } })
+        });
+      }));
+    }).catch(function (e) {
+      falhasLog++;
+      console.warn('[Validador de Campos] não foi possível gravar o log de bloqueios', e);
+    });
+  }
+
+  function registrarBloqueios(bloqueios, estado) {
+    return registrar(bloqueios.map(function (i) {
+      var sol = i.regra.tipo === 'solicitante_cliente';
+      return {
+        evento: 'bloqueio',
+        regra_id: i.regra.regraId,
+        regra_tipo: i.regra.tipo,
+        campo_id: String(i.regra.campo),
+        campo_nome: nomeDaRegra(i.regra),
+        erro: i.resultado.erro,
+        formato: sol ? '' : V.formatoDoValor(i.valor),
+        ticket_id: estado.ticketId,
+        formulario_id: estado.formulario,
+        grupo_nome: estado.grupoNome
+      };
+    }));
   }
 
   // Janela própria com um campo por linha (o aviso do Zendesk não aceita formatação).
@@ -339,10 +401,16 @@
     opcoes.somenteAlterados = s.somente_alterados !== false && s.somente_alterados !== 'false';
     opcoes.avisarAoDigitar = s.avisar_ao_digitar !== false && s.avisar_ao_digitar !== 'false';
     try {
+      var cfgLog = s.log ? JSON.parse(s.log) : {};
+      log.ativo = cfgLog.ativo === true;
+      log.objeto = cfgLog.objeto || '';
+    } catch (e) { log.ativo = false; }
+    try {
       regras = V.lerRegras(s.regras);
     } catch (e) {
       erroConfig = e.message;
       regras = [];
+      registrar([{ evento: 'erro_app', erro: 'Configuração de regras inválida: ' + e.message }]);
     }
 
     regras.forEach(function (r) {

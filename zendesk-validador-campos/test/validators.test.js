@@ -214,3 +214,61 @@ test('solicitante deve ser o cliente', () => {
   assert.strictEqual(r[0].campo, 'solicitante');
   assert.strictEqual(r[0].formatar, false);
 });
+
+test('diagnóstico de inconsistências das regras', () => {
+  const { diagnosticar } = require('../assets/saude.js');
+  const amb = {
+    campos: {
+      1: { title: 'CEP', type: 'text', active: true },
+      2: { title: 'CPF', type: 'integer', active: true },
+      3: { title: 'Antigo', type: 'text', active: false },
+      4: { title: 'Motivo', type: 'tagger', active: true },
+      5: { title: 'Solto', type: 'text', active: true }
+    },
+    formularios: {
+      900: { name: 'Troca', active: true, ticket_field_ids: [1, 2, 3, 4] },
+      901: { name: 'Velho', active: false, ticket_field_ids: [5] }
+    },
+    grupos: { 10: { name: 'N1' } },
+    funcoes: { admin: {}, agent: {} }
+  };
+  const regras = [
+    { id: 'a', campos: [1, 99], nomes: { 99: 'CEP velho' }, tipo: 'cep' },   // 99 excluído
+    { id: 'b', campos: [2], tipo: 'cpf' },                                   // numérico perde zero
+    { id: 'c', campos: [3, 4], tipo: 'texto' },                              // desativado + tipo errado -> não valida nada
+    { id: 'd', campos: [5], tipo: 'numero' },                                // fora dos formulários ativos
+    { id: 'e', campos: [1], tipo: 'cep', formularios: [901] },               // só formulário desativado
+    { id: 'f', campos: [1], tipo: 'cep', grupos: [77] },                     // grupo que não existe -> nunca aplica
+    { id: 'g', campos: [1], tipo: 'moeda', minimo: 10, maximo: 5 },          // min > max + tipos diferentes no campo 1
+    { id: 'h', campos: [1], tipo: 'cep', funcoes: ['cr:5'], funcoesModo: 'exceto' }, // função apagada (exceto: só aviso)
+    { id: 'i', campos: [1], tipo: 'cep', ativo: false, grupos: [10] }        // inativa não entra em conflito
+  ];
+  const p = diagnosticar(regras, amb);
+  const de = (i) => p.filter((x) => x.regra === i).map((x) => x.nivel + ':' + x.titulo);
+  assert.ok(de(0).includes('erro:Campo excluído: CEP velho (99)'));
+  assert.ok(de(1).some((t) => /^aviso:Campo Numérico/.test(t)));
+  assert.ok(de(2).includes('aviso:Campo desativado: Antigo'));
+  assert.ok(de(2).includes('erro:Tipo de campo incompatível: Motivo'));
+  assert.ok(de(2).includes('erro:A regra não valida nenhum campo'));
+  assert.ok(de(3).includes('aviso:Campo fora dos formulários: Solto'));
+  assert.ok(de(4).includes('erro:A regra nunca é aplicada'));
+  assert.ok(de(5).includes('erro:A regra nunca é aplicada'));
+  assert.ok(de(6).includes('erro:Mínimo maior que o máximo'));
+  assert.ok(de(6).some((t) => /Validações diferentes no mesmo campo: CEP/.test(t)));
+  assert.ok(de(7).some((t) => /^aviso:Função não existe mais/.test(t)));
+  assert.ok(!de(7).includes('erro:A regra nunca é aplicada'));
+  // Regras repetidas (mesmo tipo e condições) são apontadas.
+  assert.ok(de(5).every((t) => !/repetida/.test(t)));
+  const rep = diagnosticar([{ campos: [1], tipo: 'cep' }, { campos: [1], tipo: 'cep' }], amb);
+  assert.ok(rep.some((x) => x.regra === 1 && /Regra repetida/.test(x.titulo)));
+  // Tudo certo: nenhuma inconsistência.
+  assert.deepStrictEqual(diagnosticar([{ campos: [1], tipo: 'cep' }, { tipo: 'solicitante_cliente', campos: ['solicitante'] }], amb), []);
+});
+
+test('formato do valor não expõe o conteúdo', () => {
+  const { formatoDoValor, chaveRegra } = require('../assets/validators.js');
+  assert.strictEqual(formatoDoValor('8OO1O-000'), '9AA9A-999');
+  assert.strictEqual(formatoDoValor('João 123'), 'AAAA 999');
+  assert.strictEqual(chaveRegra({ id: 'r1', tipo: 'cep', campos: [1] }), 'r1');
+  assert.strictEqual(chaveRegra({ tipo: 'cep', campos: [1, 2] }), 'cep:1,2');
+});

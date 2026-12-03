@@ -24,6 +24,22 @@ Comportamentos de segurança:
 - Se a configuração estiver quebrada ou o app der erro, **ele não trava o agente**.
 - A tela de admin detecta se outra pessoa alterou as regras ao mesmo tempo e não sobrescreve.
 
+## Acompanhamento (abas da tela de admin)
+
+| Aba | O que mostra |
+|---|---|
+| **Painel** | Bloqueios no período (7, 30 ou 90 dias), tickets e agentes afetados, erros do próprio app, gráfico por dia, **bloqueios por regra** (inclusive regras sem nenhum bloqueio e regras já excluídas), campos que mais bloqueiam, agentes com mais bloqueios e os formatos mais digitados errado |
+| **Agentes** | Ranking de quem mais toma bloqueios (para feedback), com os **10 erros mais recentes** de cada agente, filtros por **grupo do agente**, agente e **datas**, e **Exportar CSV** |
+| **Log** | Todos os bloqueios, do mais recente para o mais antigo, com filtros por regra, grupo, agente, datas e busca por ticket/campo/erro, link para abrir o ticket e **Exportar CSV** |
+| **Inconsistências** | Verificação na hora: campo **excluído**, desativado, que mudou de tipo ou que não está em nenhum formulário; formulário, grupo ou função que não existe mais; regra que nunca é aplicada; mínimo maior que máximo; regras repetidas ou com validações diferentes no mesmo campo. A aba mostra um contador e cada regra com problema ganha um selo |
+
+**Sobre o log**
+- Fica desligado até um admin clicar em **Ativar registro de bloqueios** (aba Painel). Nesse momento o app cria no Zendesk o objeto personalizado **Log do Validador** (`validador_log`) e os campos dele. Nada que já existe é alterado.
+- Cada campo bloqueado vira um registro com data, ticket, agente, grupos do agente, grupo do ticket, regra, campo, erro e o **formato** digitado (dígitos viram `9` e letras viram `A`, ex.: `9AA9A-999`). O valor digitado **não é guardado** (LGPD).
+- Os agentes precisam ter permissão para **criar registros** nesse objeto. Em contas com funções personalizadas: Admin Center › Pessoas › Funções › (função) › Objetos personalizados › Log do Validador. Se o Zendesk recusar a gravação, o agente não é afetado: o bloqueio continua normal.
+- **Pausar registro** para de gravar sem apagar nada. Os registros ficam em Admin Center › Objetos personalizados › Log do Validador.
+- Objetos personalizados têm limite de registros conforme o plano do Zendesk.
+
 ## Instalação
 
 1. Gere o pacote: `python3 empacotar.py` → `dist/validador-de-campos.zip`
@@ -45,4 +61,5 @@ Comportamentos de segurança:
 node --test test/*.test.js        # regras de validação
 node test/sidebar.e2e.js          # barra lateral (Zendesk simulado, requer Playwright)
 node test/admin.e2e.js            # tela de admin (Zendesk simulado, requer Playwright)
+node test/monitor.e2e.js          # painel, agentes, log e inconsistências (Zendesk simulado)
 ```

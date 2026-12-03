@@ -1,0 +1,196 @@
+// Teste das abas Painel, Agentes, Log e Inconsistências da tela de admin (Zendesk simulado).
+// Rode com: node test/monitor.e2e.js [pasta-para-screenshots]
+const path = require('path');
+const fs = require('fs');
+const assert = require('assert');
+const { chromium } = require('playwright');
+
+const assets = path.join(__dirname, '..', 'assets');
+const pastaPrints = process.argv[2];
+
+const agora = Math.floor(Date.now() / 1000);
+const H = 3600, D = 86400;
+// Registros do log: Bruno erra mais (CEP), Carla erra no pedido, um da regra já excluída, um erro do app.
+function reg(id, ts, f) { return { id: String(id), name: 'x', created_at: new Date(ts * 1000).toISOString(), custom_object_fields: Object.assign({ ts, evento: 'bloqueio' }, f) }; }
+const bruno = { agente_id: '501', agente_nome: 'Bruno Lima', agente_grupos: 'Atendimento N1 | Pós-venda' };
+const carla = { agente_id: '502', agente_nome: 'Carla Souza', agente_grupos: 'Financeiro' };
+const cep = { regra_id: 'r-cep', regra_tipo: 'cep', campo_id: '56148796469019', campo_nome: 'CEP de entrega', erro: 'CEP deve conter apenas números (ex.: 01310-100).' };
+const ped = { regra_id: 'r-ped', regra_tipo: 'pedido', campo_id: '33669974881435', campo_nome: 'Pedido Filho', erro: 'Número do pedido deve conter apenas números.' };
+const REGISTROS = [];
+for (let k = 0; k < 12; k++) REGISTROS.push(reg(100 + k, agora - k * 5 * H, Object.assign({ ticket_id: String(5000 + k), formato: '9AA9A-999', grupo_nome: 'Atendimento N1' }, cep, bruno)));
+for (let k = 0; k < 3; k++) REGISTROS.push(reg(200 + k, agora - (k + 1) * D - 3 * H, Object.assign({ ticket_id: String(6000 + k), formato: 'A9999' }, ped, carla)));
+REGISTROS.push(reg(300, agora - 2 * D, Object.assign({ ticket_id: '7000', regra_id: 'r-velha', regra_tipo: 'cpf', campo_id: '1', campo_nome: 'CPF antigo', erro: 'CPF inválido.' }, carla)));
+REGISTROS.push(reg(301, agora - 40 * D, Object.assign({ ticket_id: '7001', formato: '99' }, cep, carla))); // fora dos 30 dias
+REGISTROS.push(reg(400, agora - 3 * H, { evento: 'erro_app', erro: 'Erro ao validar no salvamento: timeout', agente_id: '501', agente_nome: 'Bruno Lima' }));
+
+const REGRAS = [
+  { id: 'r-cep', campos: [56148796469019], tipo: 'cep' },
+  { id: 'r-ped', campos: [33669974881435], tipo: 'pedido', prefixos: ['R'] },
+  { id: 'r-sem', campos: [54008927644443, 98765], nomes: { 98765: 'Valor antigo' }, tipo: 'moeda' }, // 98765 foi excluído
+  { id: 'r-grupo', campos: [33670027501339], tipo: 'sku_quantidade', grupos: [77] } // grupo que não existe mais
+];
+
+const mock = `
+window.__instalacao = { settings: { regras: ${JSON.stringify(JSON.stringify(REGRAS))}, somente_alterados: true, avisar_ao_digitar: true } };
+window.__registros = ${JSON.stringify(REGISTROS)};
+window.__chamadas = [];
+window.__rotas = [];
+window.__objetoExiste = false;
+window.__camposObjeto = [];
+var CAMPOS = [
+  { id: 56148796469019, title: 'CEP de entrega', type: 'text', active: true },
+  { id: 54008927644443, title: 'Valor Item', type: 'text', active: true },
+  { id: 33669974881435, title: 'Pedido Filho', type: 'text', active: true },
+  { id: 33670027501339, title: 'SKU - Item e Quantidade', type: 'textarea', active: true }
+];
+var FORMS = [{ id: 900, name: 'Troca', active: true, ticket_field_ids: [56148796469019, 54008927644443, 33669974881435, 33670027501339] }];
+function json(o) { return Promise.resolve(JSON.parse(JSON.stringify(o))); }
+window.ZAFClient = { init: function () { return {
+  get: function () { return Promise.resolve({ currentUser: { role: 'admin' } }); },
+  metadata: function () { return Promise.resolve({ installationId: 42, settings: {} }); },
+  invoke: function (acao, a, b) { if (acao === 'routeTo') window.__rotas.push([a, b]); return Promise.resolve(); },
+  request: function (o) {
+    window.__chamadas.push(o.type + ' ' + o.url);
+    if (o.url.indexOf('/ticket_fields') >= 0) return json({ ticket_fields: CAMPOS });
+    if (o.url.indexOf('/ticket_forms') >= 0) return json({ ticket_forms: FORMS });
+    if (o.url.indexOf('/groups') >= 0) return json({ groups: [{ id: 10, name: 'Atendimento N1' }] });
+    if (o.url.indexOf('/custom_roles') >= 0) return json({ custom_roles: [] });
+    if (o.url === '/api/v2/apps/installations/42.json') {
+      if (o.type === 'PUT') { Object.assign(window.__instalacao.settings, JSON.parse(o.data).settings); }
+      return json(window.__instalacao);
+    }
+    if (o.url === '/api/v2/custom_objects/validador_log' && o.type === 'GET') {
+      return window.__objetoExiste ? json({ custom_object: { key: 'validador_log' } }) : Promise.reject({ status: 404, statusText: 'Not Found' });
+    }
+    if (o.url === '/api/v2/custom_objects' && o.type === 'POST') { window.__objetoExiste = true; return json(JSON.parse(o.data)); }
+    if (o.url === '/api/v2/custom_objects/validador_log/fields') {
+      if (o.type === 'POST') { window.__camposObjeto.push(JSON.parse(o.data).custom_object_field); return json({}); }
+      return json({ custom_object_fields: window.__camposObjeto.concat([{ key: 'ts' }]) });
+    }
+    if (o.url.indexOf('/api/v2/custom_objects/validador_log/records/search') === 0) {
+      var desde = JSON.parse(o.data).filter['custom_object_fields.ts'].$gte;
+      var lista = window.__registros.filter(function (r) { return r.custom_object_fields.ts >= desde; });
+      // Duas páginas, para testar a paginação.
+      var depois = /page\\[after\\]=([^&]+)/.exec(o.url);
+      var ini = depois ? Number(depois[1]) : 0;
+      var pag = lista.slice(ini, ini + 10);
+      var mais = ini + 10 < lista.length;
+      return json({ custom_object_records: pag, meta: { has_more: mais, after_cursor: mais ? String(ini + 10) : null } });
+    }
+    return Promise.reject({ statusText: 'URL inesperada ' + o.url });
+  }
+}; } };
+`;
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2, acceptDownloads: true });
+  await page.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  await page.addInitScript(mock);
+  page.on('dialog', (d) => d.accept());
+  const errosPagina = [];
+  page.on('pageerror', (e) => errosPagina.push(e));
+  await page.goto('file://' + path.join(assets, 'admin.html'));
+  await page.waitForSelector('.regra');
+  const shot = (nome) => pastaPrints && page.screenshot({ path: path.join(pastaPrints, nome), fullPage: true });
+
+  // ---- Inconsistências: contador na aba, selo na regra e detalhes.
+  assert.strictEqual(await page.textContent('#contador-saude'), '3');
+  assert.match(await page.textContent('.regra:nth-child(3)'), /1 inconsistência/);
+  await page.click('.regra:nth-child(3) .selo-problema');
+  await page.waitForSelector('.problema-regra');
+  const saude = await page.textContent('#conteudo');
+  assert.match(saude, /Campo excluído: Valor antigo \(98765\)/);
+  assert.match(saude, /Grupo não existe mais \(77\)/);
+  assert.match(saude, /A regra nunca é aplicada/);
+  await shot('monitor-saude.png');
+  // "Editar regra" abre o editor da regra certa.
+  await page.click('.problema-regra:has-text("Grupo não existe") [data-acao="editar"]');
+  assert.strictEqual(await page.inputValue('#tipo'), 'sku_quantidade');
+  await page.click('footer [data-acao="fechar"]');
+  assert.ok(await page.isVisible('.problema-regra'), 'volta para a aba em que estava');
+
+  // ---- Painel: ativar o log cria o objeto e os campos que faltam.
+  await page.click('#abas [data-aba="painel"]');
+  await page.waitForSelector('text=Registro de bloqueios desligado');
+  await page.click('[data-acao="ativar-log"]');
+  await page.waitForSelector('.grafico');
+  const chamadas = await page.evaluate(() => window.__chamadas);
+  assert.ok(chamadas.includes('POST /api/v2/custom_objects'));
+  const camposCriados = await page.evaluate(() => window.__camposObjeto.map((c) => c.key));
+  assert.ok(!camposCriados.includes('ts'), 'campo que já existe não é recriado');
+  assert.ok(camposCriados.includes('agente_grupos') && camposCriados.includes('regra_id'));
+  const log = JSON.parse(await page.evaluate(() => window.__instalacao.settings.log));
+  assert.deepStrictEqual([log.ativo, log.objeto], [true, 'validador_log']);
+  // Nada de PUT/DELETE em campos de ticket.
+  assert.ok(!chamadas.some((c) => /ticket_fields/.test(c) && !/^GET/.test(c)));
+
+  const painel = await page.textContent('#conteudo');
+  const cartoes = await page.$$eval('.resumo .cartao .valor', (v) => v.map((x) => x.textContent));
+  assert.deepStrictEqual(cartoes, ['16', '16', '2', '1'], 'bloqueios, tickets, agentes e erros do app em 30 dias');
+  const linhasRegra = await page.$$eval('.por-regra tbody tr', (tr) => tr.map((t) => t.textContent));
+  assert.match(linhasRegra[0], /CEP de entrega.*12/);
+  assert.match(linhasRegra[1], /Pedido Filho.*3/);
+  assert.ok(linhasRegra.some((t) => /Regra excluída.*CPF antigo/.test(t)));
+  assert.match(painel, /2 regra\(s\) ativa\(s\) sem bloqueio/);
+  assert.match(painel, /9AA9A-999/);
+  await shot('monitor-painel.png');
+  // Período maior inclui o registro antigo.
+  await page.click('label:has(input[name=periodo][value="90"])');
+  await page.waitForFunction(() => document.querySelector('.resumo .valor') && document.querySelector('.resumo .valor').textContent === '17');
+
+  // ---- Agentes: ranking, últimos 10, filtro por grupo e CSV.
+  await page.click('label:has(input[name=periodo][value="30"])');
+  await page.click('#abas [data-aba="agentes"]');
+  await page.waitForSelector('.tabela.agentes');
+  const ranking = await page.$$eval('.linha-agente', (tr) => tr.map((t) => t.querySelector('td:nth-child(2) b').textContent + ':' + t.querySelector('td:nth-child(3)').textContent));
+  assert.deepStrictEqual(ranking, ['Bruno Lima:12', 'Carla Souza:4']);
+  await page.click('.linha-agente:first-child [data-acao="abrir-agente"]');
+  const recentes = await page.$$eval('.recentes tbody tr', (tr) => tr.length);
+  assert.strictEqual(recentes, 10, 'mostra os 10 erros mais recentes');
+  assert.match(await page.textContent('.recentes tbody tr:first-child'), /#5000/);
+  await shot('monitor-agentes.png');
+  await page.selectOption('#filtro-grupo', 'Financeiro');
+  assert.deepStrictEqual(await page.$$eval('.linha-agente b', (b) => b.map((x) => x.textContent)), ['Carla Souza']);
+  const [csvAgentes] = await Promise.all([page.waitForEvent('download'), page.click('[data-acao="exportar-agentes"]')]);
+  const textoAgentes = fs.readFileSync(await csvAgentes.path(), 'utf8');
+  assert.match(textoAgentes, /^﻿posicao;agente;grupos;bloqueios/);
+  assert.match(textoAgentes, /1;Carla Souza;Financeiro;4;4;/);
+  await page.click('[data-acao="limpar-filtros"]');
+
+  // ---- Log: filtros por agente e data, link do ticket, CSV.
+  // A lista do Bruno continua aberta depois de limpar os filtros.
+  await page.click('[data-acao="log-do-agente"]');
+  await page.waitForSelector('.tabela.log');
+  assert.strictEqual(await page.inputValue('#filtro-agente'), '501');
+  assert.match(await page.textContent('.contagem'), /^13 registro/, '12 bloqueios + 1 erro do app do Bruno');
+  await page.click('[data-acao="limpar-filtros"]');
+  assert.match(await page.textContent('.contagem'), /^17 registro/);
+  const hoje = new Date(); const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  await page.fill('#filtro-ate', iso(new Date(hoje.getTime() - 86400000 * 1.5)));
+  await page.dispatchEvent('#filtro-ate', 'change');
+  const ateOntem = await page.$$eval('.tabela.log tbody tr', (tr) => tr.length);
+  assert.ok(ateOntem > 0 && ateOntem < 17, 'filtro de data reduz a lista: ' + ateOntem);
+  await page.click('[data-acao="limpar-filtros"]');
+  await page.fill('#filtro-busca', '5003');
+  assert.strictEqual(await page.$$eval('.tabela.log tbody tr', (tr) => tr.length), 1);
+  await page.click('.tabela.log [data-acao="abrir-ticket"]');
+  assert.deepStrictEqual(await page.evaluate(() => window.__rotas), [['ticket', '5003']]);
+  await page.click('[data-acao="limpar-filtros"]');
+  await shot('monitor-log.png');
+  const [csvLog] = await Promise.all([page.waitForEvent('download'), page.click('[data-acao="exportar-log"]')]);
+  const textoLog = fs.readFileSync(await csvLog.path(), 'utf8');
+  assert.strictEqual(textoLog.trim().split('\r\n').length, 18, 'cabeçalho + 17 registros');
+  assert.ok(!/8OO1O/.test(textoLog));
+
+  // ---- Pausar não apaga nada.
+  await page.click('#abas [data-aba="painel"]');
+  await page.click('[data-acao="pausar-log"]');
+  await page.waitForSelector('text=pausado');
+  assert.strictEqual(JSON.parse(await page.evaluate(() => window.__instalacao.settings.log)).ativo, false);
+  assert.ok(!(await page.evaluate(() => window.__chamadas)).some((c) => /^DELETE/.test(c)));
+
+  assert.deepStrictEqual(errosPagina, []);
+  await browser.close();
+  console.log('OK - painel, agentes, log e inconsistências passaram');
+})().catch((e) => { console.error(e); process.exit(1); });

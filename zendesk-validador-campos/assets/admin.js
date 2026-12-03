@@ -42,6 +42,8 @@
     grupos: [], gruposPorId: {},
     funcoes: FUNCOES_PADRAO.slice(), funcoesPorId: {},
     busca: '',
+    aba: 'regras',
+    formsTodos: {},
     editando: null, // índice da regra em edição, ou -1 para nova
     tipoAnterior: null
   };
@@ -109,7 +111,7 @@
         return Promise.all([
           carregarInstalacao(),
           buscarTodos('/api/v2/ticket_fields.json', 'ticket_fields'),
-          buscarTodos('/api/v2/ticket_forms.json?active=true', 'ticket_forms'),
+          buscarTodos('/api/v2/ticket_forms.json', 'ticket_forms'),
           buscarTodos('/api/v2/groups.json', 'groups').catch(function () { return []; }),
           // Funções personalizadas só existem em alguns planos; sem elas, ficam Administrador e Agente.
           buscarTodos('/api/v2/custom_roles.json', 'custom_roles').catch(function () { return []; })
@@ -117,18 +119,22 @@
       }).then(function (res) {
         estado.campos = res[1].filter(function (c) { return c.active && TIPOS_DE_CAMPO.indexOf(c.type) >= 0; }).sort(porNome);
         res[1].forEach(function (c) { estado.camposPorId[String(c.id)] = c; });
-        estado.formularios = res[2].sort(porNome);
+        res[2].forEach(function (f) { estado.formsTodos[String(f.id)] = f; });
+        estado.formularios = res[2].filter(function (f) { return f.active !== false; }).sort(porNome);
         estado.formularios.forEach(function (f) { estado.formsPorId[String(f.id)] = f; });
         estado.grupos = res[3].filter(function (g) { return !g.deleted; }).sort(porNome);
         estado.grupos.forEach(function (g) { estado.gruposPorId[String(g.id)] = g; });
         estado.funcoes = FUNCOES_PADRAO.concat(res[4].map(function (cr) { return { id: 'cr:' + cr.id, nome: cr.name }; }).sort(porNome));
         estado.funcoes.forEach(function (f) { estado.funcoesPorId[f.id] = f; });
+        $('abas').hidden = false;
         render();
       });
     }).catch(function (e) {
       $('conteudo').innerHTML = '<div class="cartao vazio"><h3>Não foi possível carregar</h3><p>' + esc(mensagemErroApi(e)) + '</p></div>';
     });
   }
+
+  function novoId() { return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
   function lerSettings(d) { return (d.settings) || (d.installation && d.installation.settings) || {}; }
 
@@ -140,6 +146,8 @@
         estado.regrasSalvas = s.regras || '[]';
         try {
           estado.regras = V.lerRegras(estado.regrasSalvas, { incluirInativas: true, agrupadas: true });
+          // Regras antigas ganham um id (gravado no próximo salvamento); o log usa esse id.
+          estado.regras.forEach(function (r) { if (!r.id) r.id = novoId(); });
         } catch (e) {
           estado.regras = [];
           toast('As regras salvas estavam com problema e não puderam ser lidas: ' + e.message, true);
@@ -164,6 +172,13 @@
       if (novasOpcoes) Object.assign(estado.configuracoes, novasOpcoes);
       render();
     });
+  }
+
+  // Grava outras configurações (ex.: log) sem mexer nas regras.
+  function salvarConfiguracao(obj) {
+    var url = '/api/v2/apps/installations/' + estado.installationId + '.json';
+    return client.request({ url: url, type: 'PUT', contentType: 'application/json', data: JSON.stringify({ settings: obj }) })
+      .then(function () { Object.assign(estado.configuracoes, obj); render(); });
   }
 
   function limparRegra(r) {
@@ -225,7 +240,48 @@
     return c.join('');
   }
 
+  // ------------------------------------------------------------ abas
+
+  var monitor = null;
+  function problemas() {
+    var campos = {};
+    Object.keys(estado.camposPorId).forEach(function (id) { campos[id] = estado.camposPorId[id]; });
+    return window.SaudeRegras.diagnosticar(estado.regras, {
+      campos: campos, formularios: estado.formsTodos, grupos: estado.gruposPorId, funcoes: estado.funcoesPorId
+    });
+  }
+
+  function irPara(aba) {
+    estado.aba = aba;
+    window.scrollTo(0, 0);
+    render();
+  }
+
   function render() {
+    var lista = problemas();
+    var cont = $('contador-saude');
+    var erros = lista.filter(function (p) { return p.nivel === 'erro'; }).length;
+    cont.hidden = !lista.length;
+    cont.textContent = lista.length;
+    cont.className = 'contador' + (erros ? ' erro' : '');
+    todos('#abas [data-aba]').forEach(function (b) {
+      var ativa = b.getAttribute('data-aba') === estado.aba;
+      b.classList.toggle('ativa', ativa);
+      b.setAttribute('aria-selected', ativa ? 'true' : 'false');
+    });
+    if (estado.aba !== 'regras') {
+      if (!monitor) monitor = window.MonitorAdmin(ctx);
+      return monitor[estado.aba]($('conteudo'));
+    }
+    renderRegras(lista);
+  }
+
+  function renderRegras(listaProblemas) {
+    var probPorRegra = {};
+    listaProblemas.forEach(function (p) {
+      var x = probPorRegra[p.regra] = probPorRegra[p.regra] || { erro: 0, aviso: 0 };
+      x[p.nivel]++;
+    });
     var termo = estado.busca.trim().toLowerCase();
     var ativas = estado.regras.filter(function (r) { return r.ativo !== false; });
     var camposProtegidos = {};
@@ -257,7 +313,10 @@
           '<div class="regra-topo"><span class="pill t-' + esc(r.tipo) + '">' + esc(desc.nome) + '</span>' +
             (r.campos.length > 1 ? '<span class="extras">' + r.campos.length + ' campos</span>' : '') +
             (extras.length ? '<span class="extras">· ' + esc(extras.join(' · ')) + '</span>' : '') +
-            (r.ativo === false ? '<span class="extras">· desativada</span>' : '') + '</div>' +
+            (r.ativo === false ? '<span class="extras">· desativada</span>' : '') +
+            (probPorRegra[i] ? '<button type="button" class="selo-problema' + (probPorRegra[i].erro ? ' erro' : '') + '" data-acao="ir-saude">' +
+              (probPorRegra[i].erro ? '✕ ' : '! ') + (probPorRegra[i].erro + probPorRegra[i].aviso) +
+              ((probPorRegra[i].erro + probPorRegra[i].aviso) > 1 ? ' inconsistências' : ' inconsistência') + '</button>' : '') + '</div>' +
           '<div class="regra-campos">' + chipsCampos + '</div>' +
           '<div class="regra-cond">' + condicoesDaRegra(r) + '</div>' +
         '</div>' +
@@ -284,10 +343,12 @@
     var avisar = estado.configuracoes.avisar_ao_digitar !== false && estado.configuracoes.avisar_ao_digitar !== 'false';
 
     $('conteudo').innerHTML =
-      '<div class="resumo">' +
+      '<div class="resumo quatro">' +
         '<div class="cartao ok"><div class="valor">' + ativas.length + '</div><div class="legenda">regras ativas</div></div>' +
         '<div class="cartao info"><div class="valor">' + Object.keys(camposProtegidos).length + '</div><div class="legenda">campos validados</div></div>' +
         '<div class="cartao neutro"><div class="valor">' + (estado.regras.length - ativas.length) + '</div><div class="legenda">regras desativadas</div></div>' +
+        '<button type="button" class="cartao ' + (listaProblemas.length ? 'alerta' : 'ok') + ' clicavel" data-acao="ir-saude"><div class="valor">' + listaProblemas.length + '</div>' +
+          '<div class="legenda">inconsistências' + (listaProblemas.length ? ' · ver' : '') + '</div></button>' +
       '</div>' +
       '<div class="ferramentas">' +
         '<button id="btn-nova" class="btn primario" data-acao="nova">+ Nova regra</button>' +
@@ -331,10 +392,11 @@
     var i = Number(alvo.getAttribute('data-i'));
     if (acao === 'nova') abrirEditor(-1);
     else if (acao === 'editar') abrirEditor(i);
-    else if (acao === 'duplicar') abrirEditor(-1, Object.assign({}, estado.regras[i], { campos: [], nomes: {} }));
+    else if (acao === 'duplicar') abrirEditor(-1, Object.assign({}, estado.regras[i], { id: undefined, campos: [], nomes: {} }));
     else if (acao === 'excluir') excluir(i);
     else if (acao === 'fechar') fecharEditor();
     else if (acao === 'importar') importar();
+    else if (acao === 'ir-saude') irPara('saude');
     else if (acao === 'usar-solicitante') {
       $('busca-campo').value = '';
       $('tipo').value = 'solicitante_cliente';
@@ -370,6 +432,7 @@
     var regras;
     try {
       regras = V.lerRegras($('json-regras').value, { incluirInativas: true, agrupadas: true });
+      regras.forEach(function (r) { if (!r.id) r.id = novoId(); });
     } catch (e) {
       return toast(e.message, true);
     }
@@ -601,6 +664,7 @@
     $('editor').hidden = false;
     $('conteudo').hidden = true;
     document.querySelector('.topo').hidden = true;
+    $('abas').hidden = true;
     window.scrollTo(0, 0);
     $('busca-campo').focus({ preventScroll: true });
   }
@@ -609,7 +673,9 @@
     $('editor').hidden = true;
     $('conteudo').hidden = false;
     document.querySelector('.topo').hidden = false;
+    $('abas').hidden = false;
     estado.editando = null;
+    render();
   }
 
   function regraDoFormulario() {
@@ -709,6 +775,7 @@
       return;
     }
     var novas = estado.regras.slice();
+    regra.id = (estado.editando >= 0 && estado.regras[estado.editando].id) || novoId();
     if (estado.editando >= 0) novas[estado.editando] = regra; else novas.push(regra);
     var botoes = todos('#form-regra button[type=submit]');
     botoes.forEach(function (b) { b.disabled = true; });
@@ -719,6 +786,17 @@
       erroEditor('Erro ao salvar: ' + mensagemErroApi(e));
     }).then(function () { botoes.forEach(function (b) { b.disabled = false; }); });
   });
+
+  var ctx = {
+    client: client, estado: estado, V: V, $: $, esc: esc, toast: toast, icone: icone,
+    mensagemErroApi: mensagemErroApi, nomeDoCampo: nomeDoCampo,
+    render: function () { render(); }, irPara: irPara, problemas: problemas, salvarConfiguracao: salvarConfiguracao
+  };
+  $('abas').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-aba]');
+    if (b) irPara(b.getAttribute('data-aba'));
+  });
+  $('abas').hidden = true; // aparece depois de carregar (e só para admins)
 
   iniciar();
 })();

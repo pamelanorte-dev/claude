@@ -16,7 +16,7 @@ window.__handlers = {};
 window.__notificacoes = [];
 window.__janelas = [];
 window.__rotulos = { '56148796469019': 'CEP de entrega' };
-window.__ticket = { form: '1', status: 'open', grupo: 30 };
+window.__ticket = { form: '1', status: 'open', grupo: 30, id: 4321 };
 window.__agente = window.__agente || { user: { role: 'agent', custom_role_id: 7 }, grupos: [{ id: 10 }, { id: 20 }] };
 window.ZAFClient = { init: function () { return {
   metadata: function () { return Promise.resolve({ settings: window.__settings }); },
@@ -43,6 +43,11 @@ window.ZAFClient = { init: function () { return {
     return Promise.resolve(res);
   },
   request: function (o) {
+    if (o.url.indexOf('/api/v2/custom_objects/') === 0 && o.type === 'POST') {
+      if (window.__logFalha) return Promise.reject({ status: 403, statusText: 'Forbidden' });
+      (window.__logs = window.__logs || []).push({ url: o.url, body: JSON.parse(o.data) });
+      return Promise.resolve({});
+    }
     if (o.url === '/api/v2/users/me.json') return Promise.resolve({ user: window.__agente.user });
     var u = o.url.match(/users\\/(\\d+)\\.json$/);
     if (u && window.__usuarios && window.__usuarios[u[1]]) return Promise.resolve({ user: window.__usuarios[u[1]] });
@@ -53,11 +58,13 @@ window.ZAFClient = { init: function () { return {
     var res = { errors: {} };
     paths.forEach(function (p) {
       if (p === 'currentUser.groups') res[p] = window.__agente.grupos;
-      else if (p === 'ticket.assignee.group') res[p] = window.__ticket.grupo ? { id: window.__ticket.grupo } : null;
+      else if (p === 'ticket.assignee.group') res[p] = window.__ticket.grupo ? { id: window.__ticket.grupo, name: 'Grupo ' + window.__ticket.grupo } : null;
       else if (p === 'ticket.form.id') res[p] = window.__ticket.form;
       else if (p === 'ticket.status') res[p] = window.__ticket.status;
       else if (p === 'ticket.requester') res[p] = window.__solicitante || null;
       else if (p === 'currentUser.id') res[p] = 500;
+      else if (p === 'currentUser.name') res[p] = 'Ana Agente';
+      else if (p === 'ticket.id') res[p] = window.__ticket.id || null;
       else {
         var id = p.match(/custom_field_(\\d+)/)[1];
         if (!(id in window.__visiveis)) { res.errors[p] = { message: 'not found' }; return; }
@@ -243,6 +250,41 @@ const PAI = '33462945946907';
   assert.ok((await salvarSolicitante({ funcoes: ['admin'] }, eu)).ok, 'condição de função vale para a regra do solicitante');
   r = await salvarSolicitante({ mensagem: 'Coloque o cliente como solicitante!' }, eu);
   assert.match(r.msg, /Coloque o cliente como solicitante!/);
+
+  // 8) Log de bloqueios: grava um registro por campo bloqueado, sem o conteúdo digitado.
+  async function salvarComLog(extra) {
+    const pg = await browser.newPage();
+    await pg.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+    await pg.addInitScript(mock);
+    await pg.addInitScript(({ CEP, extra }) => {
+      window.__settings = { regras: JSON.stringify([{ id: 'r-cep', campos: [Number(CEP)], tipo: 'cep' }]), log: extra.log };
+      window.__visiveis[CEP] = true;
+      if (extra.falha) window.__logFalha = true;
+    }, { CEP, extra });
+    await pg.goto('file://' + path.join(assets, 'iframe.html'));
+    await pg.waitForFunction(() => !/Carregando/.test(document.getElementById('app').textContent));
+    const r = await pg.evaluate(async (id) => {
+      window.__campos[id] = '8OO1O-000';
+      try { await window.__handlers['ticket.save'][0](); } catch (e) { /* bloqueado */ }
+      await new Promise((ok) => setTimeout(ok, 100));
+      return window.__logs || [];
+    }, CEP);
+    await pg.close();
+    return r;
+  }
+  let logs = await salvarComLog({ log: JSON.stringify({ ativo: true, objeto: 'validador_log' }) });
+  assert.strictEqual(logs.length, 1);
+  assert.strictEqual(logs[0].url, '/api/v2/custom_objects/validador_log/records');
+  const reg = logs[0].body.custom_object_record;
+  assert.strictEqual(reg.name, 'CEP de entrega · #4321');
+  const f = reg.custom_object_fields;
+  assert.deepStrictEqual([f.evento, f.regra_id, f.regra_tipo, f.campo_id, f.ticket_id, f.agente_id, f.agente_nome, f.grupo_nome, f.formato],
+    ['bloqueio', 'r-cep', 'cep', CEP, '4321', '500', 'Ana Agente', 'Grupo 30', '9AA9A-999']);
+  assert.ok(typeof f.ts === 'number' && f.ts > 1700000000);
+  assert.ok(!JSON.stringify(reg).includes('8OO1O'), 'o valor digitado não vai para o log');
+  assert.strictEqual((await salvarComLog({})).length, 0, 'log desligado não grava');
+  // Falha ao gravar não impede o bloqueio nem gera erro.
+  assert.strictEqual((await salvarComLog({ log: JSON.stringify({ ativo: true, objeto: 'validador_log' }), falha: true })).length, 0);
 
   // 5) Configuração quebrada não trava o agente.
   const p2 = await browser.newPage();

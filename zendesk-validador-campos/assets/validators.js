@@ -393,6 +393,17 @@
     return expandir(lista);
   }
 
+  // Identificador da regra usado no log. Regras antigas (sem id) usam tipo + campos.
+  function chaveRegra(r) {
+    return r.id ? String(r.id) : r.tipo + ':' + (r.campos || []).map(String).join(',');
+  }
+
+  // Formato do valor sem expor o conteúdo (LGPD): dígitos viram 9 e letras viram A. Ex.: "8OO1O-000" -> "9AA9A-999".
+  function formatoDoValor(v) {
+    return String(v === null || v === undefined ? '' : v).trim().slice(0, 40)
+      .replace(/[0-9]/g, '9').replace(/[A-Za-zÀ-ÿ]/g, 'A');
+  }
+
   // Uma regra por campo. Campos Numéricos/Decimais do Zendesk nunca recebem máscara.
   function expandir(lista) {
     var saida = [];
@@ -403,6 +414,7 @@
           if (k !== 'campos' && k !== 'nomes' && k !== 'camposNumericos') copia[k] = r[k];
         });
         copia.campo = id;
+        copia.regraId = chaveRegra(r);
         copia.nome = (r.nomes && r.nomes[id]) || undefined;
         if (r.camposNumericos && r.camposNumericos.map(String).indexOf(id) >= 0) copia.mascara = false;
         saida.push(copia);
@@ -446,6 +458,8 @@
   return {
     validar: validar,
     validarSolicitante: validarSolicitante,
+    chaveRegra: chaveRegra,
+    formatoDoValor: formatoDoValor,
     CAMPO_SOLICITANTE: CAMPO_SOLICITANTE,
     lerRegras: lerRegras,
     aplicaAoContexto: aplicaAoContexto,

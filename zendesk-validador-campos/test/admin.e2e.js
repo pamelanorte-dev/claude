@@ -47,6 +47,13 @@ window.ZAFClient = { init: function () { return {
 }; } };
 `;
 
+// Regras gravadas, sem o id gerado (que é conferido aqui).
+async function lerSalvo(page) {
+  const regras = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  regras.forEach((r) => { assert.match(String(r.id), /^r[0-9a-z]+$/); delete r.id; });
+  return regras;
+}
+
 async function abrir(browser, antes) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 760 }, deviceScaleFactor: 2 });
   await page.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
@@ -96,7 +103,7 @@ async function abrir(browser, antes) {
   await topo.click();
   await page.waitForSelector('#editor', { state: 'hidden' });
 
-  let salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  let salvo = await lerSalvo(page);
   assert.deepStrictEqual(salvo[0], {
     campos: [56148796469019], nomes: { 56148796469019: 'CEP' },
     tipo: 'cep', formatar: true, formularios: [900], status: ['solved']
@@ -118,7 +125,7 @@ async function abrir(browser, antes) {
   if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-multi.png') });
   await page.click('#btn-salvar-regra');
   await page.waitForSelector('#editor', { state: 'hidden' });
-  salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  salvo = await lerSalvo(page);
   assert.deepStrictEqual(salvo[1].campos, [56148796469019, 40101977451035]);
   assert.deepStrictEqual(salvo[1].camposNumericos, [40101977451035]);
   // No ticket: campo Texto recebe máscara, campo Numérico não.
@@ -167,7 +174,7 @@ async function abrir(browser, antes) {
   if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-quem.png'), fullPage: true });
   await page.click('#btn-salvar-regra');
   await page.waitForSelector('#editor', { state: 'hidden' });
-  salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  salvo = await lerSalvo(page);
   const pedido = salvo[2];
   assert.deepStrictEqual([pedido.grupos, pedido.gruposModo, pedido.grupoBase, pedido.funcoes, pedido.funcoesModo, pedido.mensagem],
     [[10], 'exceto', 'ticket', ['cr:7'], 'exceto', 'Pedido só com números']);
@@ -191,7 +198,7 @@ async function abrir(browser, antes) {
   if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-solicitante.png'), fullPage: true });
   await page.click('#btn-salvar-regra');
   await page.waitForSelector('#editor', { state: 'hidden' });
-  salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  salvo = await lerSalvo(page);
   assert.deepStrictEqual(salvo[3], { campos: ['solicitante'], tipo: 'solicitante_cliente', formatar: false, funcoes: ['admin'], funcoesModo: 'exceto' });
   assert.match(await page.textContent('.regra:nth-child(4)'), /Solicitante deve ser o cliente.*Solicitante do ticket/);
   // Editar de novo continua sem campos e trocar para CEP não deixa "solicitante" marcado.

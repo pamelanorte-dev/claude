@@ -16,6 +16,14 @@
       </div>
     </header>
 
+    <nav class="abas" id="abas" role="tablist">
+      <button type="button" role="tab" data-aba="regras">Regras</button>
+      <button type="button" role="tab" data-aba="painel">Painel</button>
+      <button type="button" role="tab" data-aba="agentes">Agentes</button>
+      <button type="button" role="tab" data-aba="log">Log</button>
+      <button type="button" role="tab" data-aba="saude">Inconsistências <span class="contador" id="contador-saude" hidden></span></button>
+    </nav>
+
     <main id="conteudo">
       <div class="cartao carregando"><span class="spinner"></span> Carregando campos, formulários e grupos…</div>
     </main>
@@ -128,6 +136,8 @@
 
   <script src="https://static.zdassets.com/zendesk_app_framework_sdk/2.0/zaf_sdk.min.js"></script>
   <script src="validators.js"></script>
+  <script src="saude.js"></script>
+  <script src="admin-monitor.js"></script>
   <script src="admin.js"></script>
 </body>
 </html>

@@ -1,0 +1,712 @@
+/*
+ * Abas de acompanhamento da tela de admin: Painel, Log e Inconsistências.
+ *
+ * O log fica num objeto personalizado do Zendesk ("Log do Validador"), criado só quando um
+ * admin clica em "Ativar". A barra lateral grava um registro por campo bloqueado.
+ * Recebe do admin.js um contexto com client, estado e utilitários (window.MonitorAdmin(ctx)).
+ */
+(function () {
+  'use strict';
+
+  var OBJETO = 'validador_log';
+  var CAMPOS_LOG = [
+    ['evento', 'Evento', 'text'], ['ts', 'Data (Unix)', 'integer'], ['regra_id', 'ID da regra', 'text'],
+    ['regra_tipo', 'Tipo da regra', 'text'], ['campo_id', 'ID do campo', 'text'], ['campo_nome', 'Campo', 'text'],
+    ['erro', 'Erro mostrado', 'textarea'], ['formato', 'Formato digitado', 'text'], ['ticket_id', 'Ticket', 'text'],
+    ['formulario_id', 'Formulário', 'text'], ['agente_id', 'ID do agente', 'text'], ['agente_nome', 'Agente', 'text'],
+    ['grupo_nome', 'Grupo do ticket', 'text'], ['agente_grupos', 'Grupos do agente', 'textarea']
+  ];
+  var LIMITE_REGISTROS = 20000;
+  var PERIODOS = [7, 30, 90];
+
+  window.MonitorAdmin = function (ctx) {
+    var client = ctx.client, estado = ctx.estado, esc = ctx.esc, $ = ctx.$;
+
+    var mon = {
+      periodo: 30,
+      registros: null, // null = ainda não carregou
+      carregadoPeriodo: null,
+      carregando: false,
+      erro: '',
+      truncado: false,
+      filtro: { regra: '', agente: '', grupo: '', de: '', ate: '', busca: '' },
+      mostrar: 200
+    };
+
+    // ------------------------------------------------------------ configuração do log
+
+    function configLog() {
+      try { return JSON.parse(estado.configuracoes.log || '{}') || {}; } catch (e) { return {}; }
+    }
+
+    function ehNaoEncontrado(e) { return e && (e.status === 404 || /not ?found/i.test(ctx.mensagemErroApi(e))); }
+
+    // Cria o objeto e os campos que faltarem. Não altera nada que já exista.
+    function prepararObjeto() {
+      var base = '/api/v2/custom_objects/' + OBJETO;
+      return client.request({ url: base, type: 'GET' }).catch(function (e) {
+        if (!ehNaoEncontrado(e)) throw e;
+        return client.request({
+          url: '/api/v2/custom_objects', type: 'POST', contentType: 'application/json',
+          data: JSON.stringify({ custom_object: { key: OBJETO, title: 'Log do Validador', title_pluralized: 'Logs do Validador',
+            description: 'Bloqueios registrados pelo app Validador de Campos.' } })
+        });
+      }).then(function () {
+        return client.request({ url: base + '/fields', type: 'GET' });
+      }).then(function (d) {
+        var existentes = {};
+        (d.custom_object_fields || []).forEach(function (f) { existentes[f.key] = true; });
+        var faltam = CAMPOS_LOG.filter(function (c) { return !existentes[c[0]]; });
+        // Um por vez: a API não aceita criação em lote.
+        return faltam.reduce(function (p, c) {
+          return p.then(function () {
+            return client.request({
+              url: base + '/fields', type: 'POST', contentType: 'application/json',
+              data: JSON.stringify({ custom_object_field: { key: c[0], title: c[1], type: c[2] } })
+            });
+          });
+        }, Promise.resolve());
+      });
+    }
+
+    function salvarLog(cfg) {
+      return ctx.salvarConfiguracao({ log: JSON.stringify(cfg) });
+    }
+
+    function ativar(botao) {
+      if (!window.confirm('Ativar o registro de bloqueios?\n\nO app vai criar no Zendesk o objeto personalizado "Log do Validador" ' +
+        '(se ainda não existir) e passar a gravar um registro a cada bloqueio.\n\nNenhum campo, ticket ou regra existente é alterado.')) return;
+      botao.disabled = true;
+      botao.textContent = 'Ativando…';
+      prepararObjeto().then(function () {
+        return salvarLog({ ativo: true, objeto: OBJETO, desde: new Date().toISOString() });
+      }).then(function () {
+        ctx.toast('Registro de bloqueios ativado. Os agentes passam a gravar depois de recarregar o Zendesk.');
+        mon.registros = null;
+        ctx.render();
+      }).catch(function (e) {
+        botao.disabled = false;
+        botao.textContent = 'Ativar registro de bloqueios';
+        ctx.toast('Não foi possível ativar: ' + ctx.mensagemErroApi(e) +
+          '. Objetos personalizados precisam estar disponíveis no plano do Zendesk.', true);
+      });
+    }
+
+    function pausar(ativo) {
+      var cfg = Object.assign(configLog(), { ativo: ativo });
+      salvarLog(cfg).then(function () {
+        ctx.toast(ativo ? 'Registro retomado.' : 'Registro pausado. Os registros antigos continuam guardados.');
+        ctx.render();
+      }).catch(function (e) { ctx.toast('Erro ao salvar: ' + ctx.mensagemErroApi(e), true); });
+    }
+
+    // ------------------------------------------------------------ leitura dos registros
+
+    function lerCampos(rec) {
+      var f = rec.custom_object_fields || {};
+      return {
+        id: rec.id,
+        evento: f.evento || 'bloqueio',
+        ts: Number(f.ts) || Math.floor(new Date(rec.created_at).getTime() / 1000),
+        regra: f.regra_id || '',
+        tipo: f.regra_tipo || '',
+        campo: f.campo_id || '',
+        campoNome: f.campo_nome || '',
+        erro: f.erro || '',
+        formato: f.formato || '',
+        ticket: f.ticket_id || '',
+        agente: f.agente_id || '',
+        agenteNome: f.agente_nome || (f.agente_id ? 'Agente ' + f.agente_id : '—'),
+        grupo: f.grupo_nome || '',
+        agenteGrupos: String(f.agente_grupos || '').split(' | ').filter(Boolean)
+      };
+    }
+
+    function buscarPaginas(primeira, proxima) {
+      var lista = [];
+      function pagina(req) {
+        return client.request(req).then(function (d) {
+          lista = lista.concat(d.custom_object_records || []);
+          var temMais = d.meta && d.meta.has_more && d.meta.after_cursor;
+          if (temMais && lista.length < LIMITE_REGISTROS) return pagina(proxima(d.meta.after_cursor));
+          mon.truncado = !!temMais;
+          return lista;
+        });
+      }
+      return pagina(primeira);
+    }
+
+    function carregar() {
+      var cfg = configLog();
+      if (!cfg.objeto || mon.carregando) return;
+      var desde = Math.floor(Date.now() / 1000) - mon.periodo * 86400;
+      var base = '/api/v2/custom_objects/' + encodeURIComponent(cfg.objeto) + '/records';
+      var corpo = JSON.stringify({ filter: { 'custom_object_fields.ts': { $gte: desde } } });
+      mon.carregando = true;
+      mon.erro = '';
+      ctx.render();
+      function busca(cursor) {
+        return { url: base + '/search?page[size]=100' + (cursor ? '&page[after]=' + encodeURIComponent(cursor) : ''),
+          type: 'POST', contentType: 'application/json', data: corpo };
+      }
+      function lista(cursor) {
+        return { url: base + '?page[size]=100' + (cursor ? '&page[after]=' + encodeURIComponent(cursor) : ''), type: 'GET' };
+      }
+      buscarPaginas(busca(), busca).catch(function () {
+        // Sem a busca filtrada, lê a lista e filtra aqui.
+        return buscarPaginas(lista(), lista);
+      }).then(function (recs) {
+        mon.registros = recs.map(lerCampos).filter(function (r) { return r.ts >= desde; })
+          .sort(function (a, b) { return b.ts - a.ts; });
+        mon.carregadoPeriodo = mon.periodo;
+      }).catch(function (e) {
+        mon.erro = ctx.mensagemErroApi(e);
+        mon.registros = [];
+      }).then(function () {
+        mon.carregando = false;
+        ctx.render();
+      });
+    }
+
+    function garantirCarga() {
+      var cfg = configLog();
+      if (!cfg.objeto) return false;
+      if (!mon.carregando && (mon.registros === null || mon.carregadoPeriodo !== mon.periodo)) { carregar(); }
+      return !mon.carregando && mon.registros !== null;
+    }
+
+    // ------------------------------------------------------------ cálculos
+
+    // Liga cada chave do log à regra atual (pelo id ou, nas regras antigas, por tipo + campos).
+    function indiceDeRegras() {
+      var idx = {};
+      estado.regras.forEach(function (r, i) {
+        if (r.id) idx[String(r.id)] = i;
+        idx[ctx.V.chaveRegra(Object.assign({}, r, { id: undefined }))] = i;
+      });
+      return idx;
+    }
+
+    function contar(lista, chave) {
+      var m = {};
+      lista.forEach(function (x) {
+        var k = chave(x);
+        if (k === null || k === undefined || k === '') return;
+        m[k] = m[k] || { chave: k, n: 0, tickets: {}, ultimo: 0, exemplo: x };
+        m[k].n++;
+        if (x.ticket) m[k].tickets[x.ticket] = true;
+        if (x.ts > m[k].ultimo) m[k].ultimo = x.ts;
+      });
+      return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.n - a.n; });
+    }
+
+    function distintos(lista, chave) {
+      var m = {};
+      lista.forEach(function (x) { var k = chave(x); if (k) m[k] = true; });
+      return Object.keys(m).length;
+    }
+
+    function dataHora(ts) {
+      var d = new Date(ts * 1000);
+      return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+    function dataCurta(ts) { return new Date(ts * 1000).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); }
+    function diaDe(ts) { var d = new Date(ts * 1000); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+    function num(n) { return Number(n).toLocaleString('pt-BR'); }
+
+    function descreverRegra(i) {
+      var r = estado.regras[i];
+      var desc = ctx.V.descricoes[r.tipo] || { nome: r.tipo };
+      var nomes = r.campos.map(function (id) { return ctx.nomeDoCampo(r, id); });
+      return '<span class="pill t-' + esc(r.tipo) + '">' + esc(desc.nome) + '</span> ' +
+        '<span class="regra-nomes">' + esc(nomes.length > 3 ? nomes.slice(0, 3).join(', ') + ' +' + (nomes.length - 3) : nomes.join(', ')) + '</span>';
+    }
+
+    // ------------------------------------------------------------ peças visuais
+
+    function seletorPeriodo() {
+      if (PERIODOS.indexOf(mon.periodo) < 0) {
+        return '<div class="segmentado periodo" role="radiogroup" aria-label="Período">' + PERIODOS.map(function (p) {
+          return '<label><input type="radio" name="periodo" value="' + p + '"><span>' + p + ' dias</span></label>';
+        }).join('') + '<label><input type="radio" name="periodo" value="' + mon.periodo + '" checked><span>' + mon.periodo + ' dias</span></label></div>';
+      }
+      return '<div class="segmentado periodo" role="radiogroup" aria-label="Período">' + PERIODOS.map(function (p) {
+        return '<label><input type="radio" name="periodo" value="' + p + '"' + (mon.periodo === p ? ' checked' : '') + '><span>' + p + ' dias</span></label>';
+      }).join('') + '</div>';
+    }
+
+    function barraInline(n, max) {
+      var pct = max ? Math.max(2, Math.round(n / max * 100)) : 0;
+      return '<span class="barra-inline"><span style="width:' + (n ? pct : 0) + '%"></span></span>';
+    }
+
+    // Bloqueios por dia: uma série, barras na mesma cor, dica ao passar o mouse.
+    function graficoDiario(lista) {
+      var dias = [];
+      var hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+      for (var k = mon.periodo - 1; k >= 0; k--) {
+        var d = new Date(hoje.getTime() - k * 86400000);
+        dias.push({ chave: d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(), ts: d.getTime() / 1000, n: 0 });
+      }
+      var porDia = {};
+      dias.forEach(function (d) { porDia[d.chave] = d; });
+      lista.forEach(function (x) { var d = porDia[diaDe(x.ts)]; if (d) d.n++; });
+      var max = Math.max.apply(null, dias.map(function (d) { return d.n; }).concat([1]));
+      var topo = Math.max(4, Math.ceil(max / 4) * 4);
+      var L = 820, A = 150, esq = 34, base = A - 22, larg = (L - esq) / dias.length, gap = 2;
+      var grade = [0, topo / 2, topo].map(function (v) {
+        var y = base - v / topo * (base - 8);
+        return '<line x1="' + esq + '" x2="' + L + '" y1="' + y + '" y2="' + y + '" class="linha-grade"/>' +
+          '<text x="' + (esq - 6) + '" y="' + (y + 4) + '" class="eixo" text-anchor="end">' + num(v) + '</text>';
+      }).join('');
+      var passo = Math.ceil(dias.length / 8);
+      var barras = dias.map(function (d, i) {
+        var h = d.n / topo * (base - 8);
+        var x = esq + i * larg + gap / 2;
+        var w = Math.max(1, larg - gap);
+        var r = Math.min(4, w / 2, h);
+        var barra = d.n ? '<path class="barra" d="M' + x + ',' + base + 'V' + (base - h + r) + 'q0,-' + r + ' ' + r + ',-' + r +
+          'H' + (x + w - r) + 'q' + r + ',0 ' + r + ',' + r + 'V' + base + 'Z"/>' : '';
+        var rot = i % passo === 0 ? '<text x="' + (x + w / 2) + '" y="' + (A - 6) + '" class="eixo" text-anchor="middle">' + dataCurta(d.ts) + '</text>' : '';
+        return '<g class="dia" data-dica="' + esc(new Date(d.ts * 1000).toLocaleDateString('pt-BR') + ': ' + num(d.n) + (d.n === 1 ? ' bloqueio' : ' bloqueios')) + '">' +
+          '<rect x="' + (esq + i * larg) + '" y="0" width="' + larg + '" height="' + base + '" class="alvo"/>' + barra + rot + '</g>';
+      }).join('');
+      return '<div class="grafico"><svg viewBox="0 0 ' + L + ' ' + A + '" role="img" aria-label="Bloqueios por dia">' + grade +
+        '<line x1="' + esq + '" x2="' + L + '" y1="' + base + '" y2="' + base + '" class="base"/>' + barras + '</svg>' +
+        '<div class="dica-grafico" hidden></div></div>';
+    }
+
+    function tabelaTop(titulo, itens, rotulo, vazio) {
+      var max = itens.length ? itens[0].n : 0;
+      return '<section class="cartao secao top"><h3>' + esc(titulo) + '</h3>' + (itens.length
+        ? '<table class="tabela"><tbody>' + itens.slice(0, 8).map(function (x) {
+          return '<tr><td class="nome-top">' + rotulo(x) + '</td><td class="num">' + num(x.n) + '</td><td class="col-barra">' + barraInline(x.n, max) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+        : '<p class="dica">' + esc(vazio) + '</p>') + '</section>';
+    }
+
+    // ------------------------------------------------------------ aba Painel
+
+    function cartaoAtivar() {
+      return '<div class="cartao vazio ativar"><div class="icone-grande">' + ctx.icone('status', 28) + '</div>' +
+        '<h3>Registro de bloqueios desligado</h3>' +
+        '<p>Ative para ver quantas vezes cada regra bloqueia, em quais campos, com quais agentes e o histórico completo.</p>' +
+        '<ul class="lista-info">' +
+          '<li>Cria no Zendesk o objeto personalizado <b>Log do Validador</b> (só ele; nada existente é alterado).</li>' +
+          '<li>Grava um registro por campo bloqueado: data, ticket, agente, regra, campo, erro e o <b>formato</b> digitado ' +
+            '(ex.: <code>9AA9A-999</code>), nunca o valor em si.</li>' +
+          '<li>Se o Zendesk recusar a gravação, o agente não é afetado: o bloqueio continua normal.</li>' +
+        '</ul>' +
+        '<button class="btn primario" data-acao="ativar-log">Ativar registro de bloqueios</button></div>';
+    }
+
+    function avisoEstado(cfg) {
+      if (cfg.ativo === false) {
+        return '<div class="faixa aviso-faixa">O registro está <b>pausado</b>: novos bloqueios não são gravados. ' +
+          '<button class="btn link" data-acao="retomar-log">Retomar</button></div>';
+      }
+      return '';
+    }
+
+    function renderPainel(el) {
+      var cfg = configLog();
+      if (!cfg.objeto) { el.innerHTML = cartaoAtivar(); return; }
+      var pronto = garantirCarga();
+      var cabecalho = '<div class="ferramentas">' + seletorPeriodo() + '<span class="espaco"></span>' +
+        '<button class="btn" data-acao="recarregar-log">Atualizar</button>' +
+        (cfg.ativo !== false ? '<button class="btn link" data-acao="pausar-log">Pausar registro</button>' : '') + '</div>';
+      if (!pronto) {
+        el.innerHTML = avisoEstado(cfg) + cabecalho + '<div class="cartao carregando"><span class="spinner"></span> Carregando registros…</div>';
+        return;
+      }
+      var todos = mon.registros;
+      var bloqueios = todos.filter(function (x) { return x.evento === 'bloqueio'; });
+      var errosApp = todos.filter(function (x) { return x.evento === 'erro_app'; });
+      var idx = indiceDeRegras();
+
+      var porRegra = contar(bloqueios, function (x) { return x.regra; });
+      var linhas = {};
+      porRegra.forEach(function (g) {
+        var i = idx[g.chave];
+        var k = i === undefined ? 'x:' + g.chave : 'r:' + i;
+        if (!linhas[k]) linhas[k] = { i: i, chave: g.chave, n: 0, tickets: {}, ultimo: 0, exemplo: g.exemplo };
+        linhas[k].n += g.n;
+        Object.assign(linhas[k].tickets, g.tickets);
+        linhas[k].ultimo = Math.max(linhas[k].ultimo, g.ultimo);
+      });
+      estado.regras.forEach(function (r, i) { if (!linhas['r:' + i]) linhas['r:' + i] = { i: i, n: 0, tickets: {}, ultimo: 0 }; });
+      var tabela = Object.keys(linhas).map(function (k) { return linhas[k]; }).sort(function (a, b) { return b.n - a.n; });
+      var max = tabela.length ? tabela[0].n : 0;
+      var semBloqueio = tabela.filter(function (l) { return l.i !== undefined && !l.n && estado.regras[l.i].ativo !== false; }).length;
+
+      var motivos = {};
+      bloqueios.forEach(function (x) {
+        var k = x.regra;
+        motivos[k] = motivos[k] || {};
+        motivos[k][x.erro] = (motivos[k][x.erro] || 0) + 1;
+      });
+      function motivoPrincipal(chave) {
+        var m = motivos[chave] || {};
+        var top = Object.keys(m).sort(function (a, b) { return m[b] - m[a]; })[0];
+        return top || '';
+      }
+
+      var linhasHtml = tabela.map(function (l) {
+        var r = l.i !== undefined ? estado.regras[l.i] : null;
+        var nome = r ? descreverRegra(l.i) + (r.ativo === false ? ' <span class="extras">· desativada</span>' : '')
+          : '<span class="pill t-x">Regra excluída</span> <span class="regra-nomes">' + esc(l.exemplo ? l.exemplo.campoNome : l.chave) + '</span>';
+        return '<tr' + (l.n ? '' : ' class="zero"') + '><td>' + nome +
+          (l.n ? '<div class="motivo">' + esc(motivoPrincipal(l.chave || (r && (r.id || ''))) || '') + '</div>' : '') + '</td>' +
+          '<td class="num">' + num(l.n) + '</td><td class="col-barra">' + barraInline(l.n, max) + '</td>' +
+          '<td class="num">' + num(Object.keys(l.tickets).length) + '</td>' +
+          '<td class="quando">' + (l.ultimo ? dataHora(l.ultimo) : '—') + '</td>' +
+          '<td>' + (l.n ? '<button class="btn link" data-acao="ver-log" data-chave="' + esc(l.i !== undefined ? 'r:' + l.i : 'x:' + l.chave) + '">Ver log</button>' : '') + '</td></tr>';
+      }).join('');
+
+      var porCampo = contar(bloqueios, function (x) { return x.campo; });
+      var porAgente = contar(bloqueios, function (x) { return x.agente || x.agenteNome; });
+      var porFormato = contar(bloqueios.filter(function (x) { return x.formato; }), function (x) { return x.campoNome + '\u0000' + x.formato; });
+
+      el.innerHTML = avisoEstado(cfg) + cabecalho +
+        (mon.erro ? '<div class="faixa erro-faixa">Não foi possível ler os registros: ' + esc(mon.erro) + '</div>' : '') +
+        (mon.truncado ? '<div class="faixa aviso-faixa">Mostrando os ' + num(LIMITE_REGISTROS) + ' registros mais recentes. Escolha um período menor para ver tudo.</div>' : '') +
+        '<div class="resumo quatro">' +
+          '<div class="cartao info"><div class="valor">' + num(bloqueios.length) + '</div><div class="legenda">bloqueios de campo</div></div>' +
+          '<div class="cartao info"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.ticket; })) + '</div><div class="legenda">tickets afetados</div></div>' +
+          '<div class="cartao info"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.agente || x.agenteNome; })) + '</div><div class="legenda">agentes bloqueados</div></div>' +
+          '<div class="cartao ' + (errosApp.length ? 'alerta' : 'neutro') + '"><div class="valor">' + num(errosApp.length) + '</div><div class="legenda">erros do app</div></div>' +
+        '</div>' +
+        '<section class="cartao secao"><h3>Bloqueios por dia</h3>' + graficoDiario(bloqueios) + '</section>' +
+        '<section class="cartao secao"><div class="titulo-secao"><h3>Bloqueios por regra</h3>' +
+          (semBloqueio ? '<span class="dica">' + semBloqueio + ' regra(s) ativa(s) sem bloqueio no período</span>' : '') + '</div>' +
+          '<div class="rolagem"><table class="tabela por-regra"><thead><tr><th>Regra</th><th class="num">Bloqueios</th><th></th><th class="num">Tickets</th><th>Último</th><th></th></tr></thead>' +
+          '<tbody>' + (linhasHtml || '<tr><td colspan="6" class="dica">Nenhuma regra.</td></tr>') + '</tbody></table></div></section>' +
+        '<div class="grade-top">' +
+          tabelaTop('Campos que mais bloqueiam', porCampo, function (x) { return esc(x.exemplo.campoNome || x.chave); }, 'Nenhum bloqueio no período.') +
+          tabelaTop('Agentes com mais bloqueios', porAgente, function (x) { return esc(x.exemplo.agenteNome); }, 'Nenhum bloqueio no período.') +
+          tabelaTop('O que mais digitam errado', porFormato, function (x) {
+            return esc(x.exemplo.campoNome) + ' <code>' + esc(x.exemplo.formato) + '</code>';
+          }, 'Sem formatos registrados.') +
+        '</div>' +
+        '<p class="dica rodape-log">Formato: dígitos aparecem como 9 e letras como A (o valor digitado não é guardado). ' +
+          'Os registros ficam em Admin Center › Objetos › Objetos personalizados › Log do Validador.</p>';
+      ligarDica(el);
+    }
+
+    function ligarDica(el) {
+      var g = el.querySelector('.grafico');
+      if (!g) return;
+      var dica = g.querySelector('.dica-grafico');
+      g.addEventListener('mousemove', function (ev) {
+        var alvo = ev.target.closest('.dia');
+        if (!alvo) { dica.hidden = true; return; }
+        dica.textContent = alvo.getAttribute('data-dica');
+        dica.hidden = false;
+        var caixa = g.getBoundingClientRect();
+        var x = Math.min(ev.clientX - caixa.left + 12, caixa.width - dica.offsetWidth - 4);
+        dica.style.left = x + 'px';
+        dica.style.top = (ev.clientY - caixa.top - 36) + 'px';
+      });
+      g.addEventListener('mouseleave', function () { dica.hidden = true; });
+    }
+
+    // ------------------------------------------------------------ aba Log
+
+    function inicioDoDia(iso) {
+      var p = iso.split('-').map(Number);
+      return new Date(p[0], p[1] - 1, p[2]).getTime() / 1000;
+    }
+
+    // Filtros comuns às abas Log e Agentes: grupo, agente, datas e busca.
+    function barraFiltros(opts) {
+      var agentes = {}, grupos = {};
+      mon.registros.forEach(function (x) {
+        if (x.agente || x.agenteNome) agentes[x.agente || x.agenteNome] = x.agenteNome;
+        x.agenteGrupos.forEach(function (g) { grupos[g] = true; });
+        if (x.grupo) grupos[x.grupo] = true;
+      });
+      function opcoes(mapa, atual) {
+        return Object.keys(mapa).sort(function (a, b) { return String(mapa[a] === true ? a : mapa[a]).localeCompare(String(mapa[b] === true ? b : mapa[b]), 'pt-BR'); })
+          .map(function (k) { return '<option value="' + esc(k) + '"' + (atual === k ? ' selected' : '') + '>' + esc(mapa[k] === true ? k : mapa[k]) + '</option>'; }).join('');
+      }
+      var temFiltro = mon.filtro.regra || mon.filtro.agente || mon.filtro.grupo || mon.filtro.de || mon.filtro.ate || mon.filtro.busca;
+      return '<div class="ferramentas filtros-log">' +
+        (opts.regras || '') +
+        '<select id="filtro-grupo" aria-label="Grupo"><option value="">Todos os grupos</option>' + opcoes(grupos, mon.filtro.grupo) + '</select>' +
+        (opts.semAgente ? '' : '<select id="filtro-agente" aria-label="Agente"><option value="">Todos os agentes</option>' + opcoes(agentes, mon.filtro.agente) + '</select>') +
+        '<label class="data">De <input type="date" id="filtro-de" value="' + esc(mon.filtro.de) + '"></label>' +
+        '<label class="data">Até <input type="date" id="filtro-ate" value="' + esc(mon.filtro.ate) + '"></label>' +
+        (opts.semBusca ? '' : '<div class="busca">' + ctx.icone('busca', 15) + '<input type="search" id="filtro-busca" placeholder="Ticket, campo, erro…" value="' + esc(mon.filtro.busca) + '"></div>') +
+        (temFiltro ? '<button class="btn link" data-acao="limpar-filtros">Limpar filtros</button>' : '') +
+        '</div>';
+    }
+
+    function ligarFiltros() {
+      [['filtro-regra', 'regra'], ['filtro-agente', 'agente'], ['filtro-grupo', 'grupo'], ['filtro-ate', 'ate']].forEach(function (par) {
+        var el = $(par[0]);
+        if (el) el.addEventListener('change', function () { mon.filtro[par[1]] = el.value; mon.mostrar = 200; ctx.render(); });
+      });
+      var de = $('filtro-de');
+      if (de) de.addEventListener('change', function () {
+        mon.filtro.de = de.value;
+        mon.mostrar = 200;
+        // Data anterior ao período carregado: amplia o período e busca de novo.
+        if (de.value) {
+          var dias = Math.ceil((Date.now() / 1000 - inicioDoDia(de.value)) / 86400) + 1;
+          if (dias > mon.periodo) { mon.periodo = Math.min(dias, 366); }
+        }
+        ctx.render();
+      });
+      var busca = $('filtro-busca');
+      if (busca) busca.addEventListener('input', function () {
+        mon.filtro.busca = busca.value;
+        var pos = busca.selectionStart;
+        ctx.render();
+        var b = $('filtro-busca'); b.focus(); b.setSelectionRange(pos, pos);
+      });
+    }
+
+    function baixarCsv(linhas, nome) {
+      var csv = '\ufeff' + linhas.map(function (l) {
+        return l.map(function (c) { var v = String(c === undefined || c === null ? '' : c); return /[";\n,]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';');
+      }).join('\r\n');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = nome + '-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+
+    function filtrados() {
+      var idx = indiceDeRegras();
+      var f = mon.filtro;
+      var termo = f.busca.trim().toLowerCase().replace(/^#/, '');
+      return mon.registros.filter(function (x) {
+        if (f.regra) {
+          var i = idx[x.regra];
+          var k = i === undefined ? 'x:' + x.regra : 'r:' + i;
+          if (f.regra === 'erro_app') { if (x.evento !== 'erro_app') return false; } else if (k !== f.regra) return false;
+        }
+        if (f.agente && (x.agente || x.agenteNome) !== f.agente) return false;
+        if (f.grupo && x.agenteGrupos.indexOf(f.grupo) < 0 && x.grupo !== f.grupo) return false;
+        if (f.de && x.ts < inicioDoDia(f.de)) return false;
+        if (f.ate && x.ts >= inicioDoDia(f.ate) + 86400) return false;
+        if (termo && (x.ticket + ' ' + x.campoNome + ' ' + x.erro + ' ' + x.agenteNome).toLowerCase().indexOf(termo) < 0) return false;
+        return true;
+      });
+    }
+
+    function nomeDaChaveRegra(k, x) {
+      if (k.indexOf('x:') === 0) return 'Regra excluída: ' + ((x && x.campoNome) || k.slice(2));
+      var r = estado.regras[Number(k.slice(2))];
+      return (ctx.V.descricoes[r.tipo] || { nome: r.tipo }).nome + ' · ' +
+        r.campos.map(function (id) { return ctx.nomeDoCampo(r, id); }).slice(0, 2).join(', ');
+    }
+
+    function topoAba(cfg, pronto, exportar) {
+      return avisoEstado(cfg) + '<div class="ferramentas">' + seletorPeriodo() + '<span class="espaco"></span>' +
+        '<button class="btn" data-acao="recarregar-log">Atualizar</button>' +
+        (pronto ? '<button class="btn primario" data-acao="' + exportar + '">Exportar CSV</button>' : '') + '</div>';
+    }
+
+    function renderLog(el) {
+      var cfg = configLog();
+      if (!cfg.objeto) { el.innerHTML = cartaoAtivar(); return; }
+      var pronto = garantirCarga();
+      if (!pronto) {
+        el.innerHTML = topoAba(cfg, false) + '<div class="cartao carregando"><span class="spinner"></span> Carregando registros…</div>';
+        return;
+      }
+      var idx = indiceDeRegras();
+      var chavesRegra = {};
+      mon.registros.forEach(function (x) {
+        if (x.evento !== 'bloqueio') return;
+        var i = idx[x.regra];
+        var k = i === undefined ? 'x:' + x.regra : 'r:' + i;
+        chavesRegra[k] = nomeDaChaveRegra(k, x);
+      });
+      var selRegra = '<select id="filtro-regra" aria-label="Regra"><option value="">Todas as regras</option>' +
+        Object.keys(chavesRegra).sort(function (a, b) { return chavesRegra[a].localeCompare(chavesRegra[b], 'pt-BR'); }).map(function (k) {
+          return '<option value="' + esc(k) + '"' + (mon.filtro.regra === k ? ' selected' : '') + '>' + esc(chavesRegra[k]) + '</option>';
+        }).join('') +
+        '<option value="erro_app"' + (mon.filtro.regra === 'erro_app' ? ' selected' : '') + '>Erros do app</option></select>';
+
+      var lista = filtrados();
+      var linhas = lista.slice(0, mon.mostrar).map(function (x) {
+        var app = x.evento === 'erro_app';
+        return '<tr' + (app ? ' class="erro-app"' : '') + '><td class="quando">' + dataHora(x.ts) + '</td>' +
+          '<td>' + (x.ticket ? '<button class="btn link ticket" data-acao="abrir-ticket" data-ticket="' + esc(x.ticket) + '">#' + esc(x.ticket) + '</button>' : '<span class="dica">novo</span>') + '</td>' +
+          '<td><b>' + esc(x.agenteNome) + '</b>' + (x.agenteGrupos.length ? '<div class="dica">' + esc(x.agenteGrupos.join(', ')) + '</div>' : '') + '</td>' +
+          '<td>' + (app ? '<span class="pill t-x">Erro do app</span>' : esc(x.campoNome)) + '</td>' +
+          '<td>' + esc(x.erro) + '</td>' +
+          '<td>' + (x.formato ? '<code>' + esc(x.formato) + '</code>' : '') + '</td></tr>';
+      }).join('');
+
+      el.innerHTML = topoAba(cfg, true, 'exportar-log') +
+        (mon.erro ? '<div class="faixa erro-faixa">Não foi possível ler os registros: ' + esc(mon.erro) + '</div>' : '') +
+        barraFiltros({ regras: selRegra }) +
+        '<p class="dica contagem">' + num(lista.length) + ' registro(s), do mais recente para o mais antigo' +
+          (lista.length > mon.mostrar ? ' (mostrando ' + num(mon.mostrar) + ')' : '') + '</p>' +
+        '<div class="cartao rolagem"><table class="tabela log"><thead><tr><th>Quando</th><th>Ticket</th><th>Agente</th><th>Campo</th><th>Erro</th><th>Formato</th></tr></thead>' +
+        '<tbody>' + (linhas || '<tr><td colspan="6" class="dica vazio-tabela">Nenhum registro encontrado.</td></tr>') + '</tbody></table></div>' +
+        (lista.length > mon.mostrar ? '<p class="centro"><button class="btn" data-acao="mais-log">Mostrar mais</button></p>' : '');
+      ligarFiltros();
+    }
+
+    function exportarLog() {
+      var linhas = [['data', 'hora', 'ticket', 'agente', 'grupos_do_agente', 'grupo_do_ticket', 'evento', 'campo', 'erro', 'formato', 'tipo_da_regra', 'campo_id', 'regra_id']];
+      filtrados().forEach(function (x) {
+        var d = new Date(x.ts * 1000);
+        linhas.push([d.toLocaleDateString('pt-BR'), d.toLocaleTimeString('pt-BR'), x.ticket, x.agenteNome, x.agenteGrupos.join(', '), x.grupo,
+          x.evento, x.campoNome, x.erro, x.formato, x.tipo, x.campo, x.regra]);
+      });
+      baixarCsv(linhas, 'log-validador');
+    }
+
+    // ------------------------------------------------------------ aba Agentes (feedback das coordenadoras)
+
+    function rankingAgentes() {
+      var lista = filtrados().filter(function (x) { return x.evento === 'bloqueio'; });
+      var m = {};
+      lista.forEach(function (x) {
+        var k = x.agente || x.agenteNome;
+        if (!k) return;
+        var a = m[k] = m[k] || { chave: k, nome: x.agenteNome, grupos: x.agenteGrupos, n: 0, tickets: {}, campos: {}, ultimo: 0, recentes: [] };
+        a.n++;
+        if (x.ticket) a.tickets[x.ticket] = true;
+        a.campos[x.campoNome] = (a.campos[x.campoNome] || 0) + 1;
+        if (x.ts > a.ultimo) a.ultimo = x.ts;
+        if (a.recentes.length < 10) a.recentes.push(x); // a lista já vem do mais recente para o mais antigo
+      });
+      var ranking = Object.keys(m).map(function (k) {
+        var a = m[k];
+        a.campoTop = Object.keys(a.campos).sort(function (p, q) { return a.campos[q] - a.campos[p]; })[0] || '';
+        a.nTickets = Object.keys(a.tickets).length;
+        return a;
+      }).sort(function (p, q) { return q.n - p.n || q.ultimo - p.ultimo; });
+      return { ranking: ranking, total: lista.length };
+    }
+
+    function renderAgentes(el) {
+      var cfg = configLog();
+      if (!cfg.objeto) { el.innerHTML = cartaoAtivar(); return; }
+      var pronto = garantirCarga();
+      if (!pronto) {
+        el.innerHTML = topoAba(cfg, false) + '<div class="cartao carregando"><span class="spinner"></span> Carregando registros…</div>';
+        return;
+      }
+      var dados = rankingAgentes();
+      var max = dados.ranking.length ? dados.ranking[0].n : 0;
+      var aberto = mon.agenteAberto;
+      var linhas = dados.ranking.map(function (a, k) {
+        var detalhes = aberto === a.chave
+          ? '<tr class="detalhe"><td colspan="7"><div class="recentes"><h4>Últimos ' + a.recentes.length + ' erros de ' + esc(a.nome) + '</h4>' +
+            '<table class="tabela"><tbody>' + a.recentes.map(function (x) {
+              return '<tr><td class="quando">' + dataHora(x.ts) + '</td>' +
+                '<td>' + (x.ticket ? '<button class="btn link ticket" data-acao="abrir-ticket" data-ticket="' + esc(x.ticket) + '">#' + esc(x.ticket) + '</button>' : '<span class="dica">novo</span>') + '</td>' +
+                '<td><b>' + esc(x.campoNome) + '</b></td><td>' + esc(x.erro) + '</td><td>' + (x.formato ? '<code>' + esc(x.formato) + '</code>' : '') + '</td></tr>';
+            }).join('') + '</tbody></table>' +
+            '<button class="btn link" data-acao="log-do-agente" data-agente="' + esc(a.chave) + '">Ver todos no Log →</button></div></td></tr>'
+          : '';
+        return '<tr class="linha-agente' + (aberto === a.chave ? ' aberta' : '') + '">' +
+          '<td class="num pos">' + (k + 1) + '</td>' +
+          '<td><b>' + esc(a.nome) + '</b>' + (a.grupos.length ? '<div class="dica">' + esc(a.grupos.join(', ')) + '</div>' : '') + '</td>' +
+          '<td class="num">' + num(a.n) + '</td><td class="col-barra">' + barraInline(a.n, max) + '</td>' +
+          '<td class="num">' + num(a.nTickets) + '</td>' +
+          '<td>' + esc(a.campoTop) + '</td>' +
+          '<td class="quando">' + dataHora(a.ultimo) + '<br><button class="btn link" data-acao="abrir-agente" data-agente="' + esc(a.chave) + '">' +
+            (aberto === a.chave ? 'Fechar' : 'Últimos 10 erros') + '</button></td></tr>' + detalhes;
+      }).join('');
+
+      el.innerHTML = topoAba(cfg, true, 'exportar-agentes') +
+        (mon.erro ? '<div class="faixa erro-faixa">Não foi possível ler os registros: ' + esc(mon.erro) + '</div>' : '') +
+        barraFiltros({ semBusca: true }) +
+        '<p class="dica contagem">' + num(dados.ranking.length) + ' agente(s) com ' + num(dados.total) + ' bloqueio(s) no filtro, de quem mais bloqueou para quem menos bloqueou.</p>' +
+        '<div class="cartao rolagem"><table class="tabela agentes"><thead><tr><th class="num">#</th><th>Agente</th><th class="num">Bloqueios</th><th></th><th class="num">Tickets</th><th>Campo mais frequente</th><th>Último erro</th></tr></thead>' +
+        '<tbody>' + (linhas || '<tr><td colspan="7" class="dica vazio-tabela">Nenhum bloqueio encontrado.</td></tr>') + '</tbody></table></div>';
+      ligarFiltros();
+    }
+
+    function exportarAgentes() {
+      var dados = rankingAgentes();
+      var linhas = [['posicao', 'agente', 'grupos', 'bloqueios', 'tickets', 'campo_mais_frequente', 'ultimo_erro']];
+      dados.ranking.forEach(function (a, k) {
+        linhas.push([k + 1, a.nome, a.grupos.join(', '), a.n, a.nTickets, a.campoTop, new Date(a.ultimo * 1000).toLocaleString('pt-BR')]);
+      });
+      baixarCsv(linhas, 'agentes-validador');
+    }
+
+    // ------------------------------------------------------------ aba Inconsistências
+
+    function renderSaude(el) {
+      var problemas = ctx.problemas();
+      var erros = problemas.filter(function (p) { return p.nivel === 'erro'; }).length;
+      var avisos = problemas.length - erros;
+      var cabecalho = '<div class="resumo">' +
+        '<div class="cartao ' + (erros ? 'alerta' : 'ok') + '"><div class="valor">' + erros + '</div><div class="legenda">problemas que impedem a regra de funcionar</div></div>' +
+        '<div class="cartao ' + (avisos ? 'atencao' : 'ok') + '"><div class="valor">' + avisos + '</div><div class="legenda">avisos para revisar</div></div>' +
+        '<div class="cartao neutro"><div class="valor">' + estado.regras.length + '</div><div class="legenda">regras verificadas</div></div></div>';
+      if (!problemas.length) {
+        el.innerHTML = cabecalho + '<div class="cartao vazio"><div class="icone-grande ok">' + ctx.icone('regra', 28) + '</div>' +
+          '<h3>Tudo certo</h3><p>Todas as regras apontam para campos, formulários, grupos e funções que existem e estão ativos.</p></div>';
+        return;
+      }
+      var porRegra = {};
+      problemas.forEach(function (p) { (porRegra[p.regra] = porRegra[p.regra] || []).push(p); });
+      var ordem = Object.keys(porRegra).map(Number).sort(function (a, b) {
+        var ea = porRegra[a].some(function (p) { return p.nivel === 'erro'; }) ? 0 : 1;
+        var eb = porRegra[b].some(function (p) { return p.nivel === 'erro'; }) ? 0 : 1;
+        return ea - eb || a - b;
+      });
+      el.innerHTML = cabecalho + '<p class="dica">Verificado agora, comparando as regras com os campos, formulários, grupos e funções atuais do Zendesk.</p>' +
+        ordem.map(function (i) {
+          var r = estado.regras[i];
+          return '<section class="cartao problema-regra"><div class="titulo-secao"><div>' +
+            '<span class="num-regra">#' + (i + 1) + '</span> ' + descreverRegra(i) + (r.ativo === false ? ' <span class="extras">· desativada</span>' : '') +
+            '</div><button class="btn" data-acao="editar" data-i="' + i + '">Editar regra</button></div><ul class="problemas">' +
+            porRegra[i].map(function (p) {
+              return '<li class="nivel-' + p.nivel + '"><span class="selo">' + (p.nivel === 'erro' ? '✕ Erro' : '! Aviso') + '</span>' +
+                '<div><b>' + esc(p.titulo) + '</b>' + (p.detalhe ? '<div class="dica">' + esc(p.detalhe) + '</div>' : '') + '</div></li>';
+            }).join('') + '</ul></section>';
+        }).join('');
+    }
+
+    // ------------------------------------------------------------ eventos
+
+    document.addEventListener('change', function (ev) {
+      if (ev.target.name === 'periodo') { mon.periodo = Number(ev.target.value); mon.mostrar = 200; ctx.render(); }
+    });
+    document.addEventListener('click', function (ev) {
+      var alvo = ev.target.closest('[data-acao]');
+      if (!alvo) return;
+      var acao = alvo.getAttribute('data-acao');
+      if (acao === 'ativar-log') ativar(alvo);
+      else if (acao === 'pausar-log') pausar(false);
+      else if (acao === 'retomar-log') pausar(true);
+      else if (acao === 'recarregar-log') { mon.registros = null; ctx.render(); }
+      else if (acao === 'exportar-log') exportarLog();
+      else if (acao === 'exportar-agentes') exportarAgentes();
+      else if (acao === 'limpar-filtros') { mon.filtro = { regra: '', agente: '', grupo: '', de: '', ate: '', busca: '' }; ctx.render(); }
+      else if (acao === 'abrir-agente') {
+        var ag = alvo.getAttribute('data-agente');
+        mon.agenteAberto = mon.agenteAberto === ag ? null : ag;
+        ctx.render();
+      }
+      else if (acao === 'log-do-agente') {
+        mon.filtro.agente = alvo.getAttribute('data-agente');
+        mon.mostrar = 200;
+        ctx.irPara('log');
+      }
+      else if (acao === 'mais-log') { mon.mostrar += 500; ctx.render(); }
+      else if (acao === 'abrir-ticket') client.invoke('routeTo', 'ticket', alvo.getAttribute('data-ticket'));
+      else if (acao === 'ver-log') {
+        mon.filtro = { regra: alvo.getAttribute('data-chave'), agente: '', grupo: '', de: '', ate: '', busca: '' };
+        mon.mostrar = 200;
+        ctx.irPara('log');
+      }
+    });
+
+    return { painel: renderPainel, log: renderLog, agentes: renderAgentes, saude: renderSaude };
+  };
+})();
