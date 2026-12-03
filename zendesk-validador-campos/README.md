@@ -7,7 +7,7 @@ App privado para o Agent Workspace que **impede o agente de salvar o ticket** co
 | Onde | O quê |
 |---|---|
 | **Ícone na barra de navegação** (só admins) | Tela para criar, editar, testar, ativar/desativar e excluir regras |
-| **Barra lateral do ticket** (novo e existente) | Mostra quais campos estão fora do padrão, avisa enquanto o agente digita e **bloqueia o salvamento** com a lista do que corrigir |
+| **Barra lateral do ticket** (novo e existente) | Mostra quais campos estão fora do padrão, avisa enquanto o agente digita, marca **⚠** no nome do campo com erro e **bloqueia o salvamento** abrindo uma janela com um campo por linha (letras proibidas destacadas em vermelho) |
 
 Cada regra define:
 - **Um ou mais campos** com a mesma validação (ex.: todos os CEPs numa regra só) e, se quiser, **formulários** onde vale (vazio = todos)

@@ -14,16 +14,33 @@ window.__campos = {};
 window.__visiveis = {};
 window.__handlers = {};
 window.__notificacoes = [];
+window.__janelas = [];
+window.__rotulos = { '56148796469019': 'CEP de entrega' };
 window.__ticket = { form: '1', status: 'open', grupo: 30 };
 window.__agente = window.__agente || { user: { role: 'agent', custom_role_id: 7 }, grupos: [{ id: 10 }, { id: 20 }] };
 window.ZAFClient = { init: function () { return {
   metadata: function () { return Promise.resolve({ settings: window.__settings }); },
   on: function (ev, fn) { (window.__handlers[ev] = window.__handlers[ev] || []).push(fn); },
-  invoke: function (acao, a, b) { if (acao === 'notify') window.__notificacoes.push(a); return Promise.resolve(); },
+  invoke: function (acao, a, b) {
+    if (acao === 'notify') window.__notificacoes.push(a);
+    if (acao === 'instances.create') {
+      window.__janelas.push(a);
+      return Promise.resolve({ 'instances.create': [{ instanceGuid: 'janela-' + window.__janelas.length }] });
+    }
+    return Promise.resolve();
+  },
+  instance: function () { return { invoke: function () { return Promise.resolve(); } }; },
   set: function (k, v) {
     var obj = typeof k === 'string' ? { [k]: v } : k;
-    Object.keys(obj).forEach(function (p) { window.__campos[p.split('custom_field_')[1]] = obj[p]; });
-    return Promise.resolve({});
+    var res = {};
+    Object.keys(obj).forEach(function (p) {
+      var id = p.match(/custom_field_(\\d+)/)[1];
+      if (p.indexOf('.label') >= 0) {
+        if (window.__rotuloBloqueado) { res.errors = res.errors || {}; res.errors[p] = { message: 'not settable' }; return; }
+        window.__rotulos[id] = obj[p];
+      } else window.__campos[id] = obj[p];
+    });
+    return Promise.resolve(res);
   },
   request: function (o) {
     if (o.url === '/api/v2/users/me.json') return Promise.resolve({ user: window.__agente.user });
@@ -41,6 +58,7 @@ window.ZAFClient = { init: function () { return {
         var id = p.match(/custom_field_(\\d+)/)[1];
         if (!(id in window.__visiveis)) { res.errors[p] = { message: 'not found' }; return; }
         if (p.indexOf('isVisible') >= 0) res[p] = window.__visiveis[id];
+        else if (p.indexOf('.label') >= 0) res[p] = window.__rotulos[id] || null;
         else res[p] = window.__campos[id] === undefined ? null : window.__campos[id];
       }
     });
@@ -94,12 +112,39 @@ const PAI = '33462945946907';
   await mudar(PEDIDO, 'X1234');
   await mudar(SKU, '123456 - 2 un');
   await page.waitForTimeout(1500);
+  // Campo com erro ganha ⚠ no nome; o nome lido continua limpo.
+  assert.strictEqual(await page.evaluate((id) => window.__rotulos[id], CEP), '⚠ CEP de entrega');
   const notificacoes = await page.evaluate(() => window.__notificacoes.length);
   assert.ok(notificacoes >= 4, 'deveria avisar ao digitar');
   r = await salvar();
   assert.ok(!r.ok, 'deveria bloquear');
-  for (const t of ['CEP', 'Valor Item', 'Pedido Filho', 'SKU']) assert.ok(r.msg.includes(t), 'mensagem deveria citar ' + t);
+  for (const t of ['CEP de entrega', 'Valor Item', 'Pedido Filho', 'SKU']) assert.ok(r.msg.includes(t), 'mensagem deveria citar ' + t);
+  assert.match(r.msg, /^Ticket não salvo\. 4 campos fora do padrão: .*Veja os detalhes na janela aberta\.$/);
+  // Janela com um campo por linha, usando o nome do campo como aparece no formulário.
+  const janela = await page.evaluate(() => window.__janelas[window.__janelas.length - 1]);
+  assert.strictEqual(janela.location, 'modal');
+  const itens = JSON.parse(decodeURIComponent(janela.url.split('#')[1]));
+  assert.deepStrictEqual(itens.map((i) => i.nome), ['CEP de entrega', 'Valor Item (R$)', 'Pedido Filho', 'SKU - Item e Quantidade']);
+  assert.strictEqual(itens[0].valor, '8OO1O-000');
   if (process.argv[2]) await page.screenshot({ path: process.argv[2], fullPage: true });
+
+  // A própria janela renderiza os itens.
+  const modal = await browser.newPage({ viewport: { width: 480, height: parseInt(janela.size.height, 10) }, deviceScaleFactor: 2 });
+  await modal.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  await modal.goto('file://' + path.join(assets, janela.url.replace(/^assets\//, '')));
+  assert.strictEqual(await modal.locator('li').count(), 4);
+  assert.match(await modal.textContent('h1'), /4 campos precisam de correção/);
+  assert.match(await modal.textContent('li:first-child'), /CEP de entrega.*CEP deve conter apenas números.*Valor digitado: 8OO1O-000/);
+  // Letras destacadas onde não podem estar (O no lugar de zero; X no pedido).
+  assert.deepStrictEqual(await modal.$$eval('li:nth-child(1) mark', (m) => m.map((x) => x.textContent)), ['OO', 'O']);
+  assert.deepStrictEqual(await modal.$$eval('li:nth-child(3) mark', (m) => m.map((x) => x.textContent)), ['X']);
+  if (process.argv[3]) await modal.screenshot({ path: process.argv[3] });
+  await modal.close();
+
+  // Só um campo errado: aviso do Zendesk já traz o detalhe.
+  await page.evaluate(([v, p, s]) => { window.__campos[v] = '10'; window.__campos[p] = 'R1'; window.__campos[s] = '1-1'; }, [VALOR, PEDIDO, SKU]);
+  r = await salvar();
+  assert.match(r.msg, /^Ticket não salvo\. Corrija o campo CEP de entrega: CEP deve conter apenas números/);
 
   // 3) Agente corrige -> salva e normaliza.
   await mudar(CEP, '80010-000');
@@ -109,6 +154,7 @@ const PAI = '33462945946907';
   await page.waitForTimeout(1500);
   r = await salvar();
   assert.ok(r.ok, 'deveria salvar: ' + r.msg);
+  assert.strictEqual(await page.evaluate((id) => window.__rotulos[id], CEP), 'CEP de entrega', '⚠ sai quando corrige');
   const campos = await page.evaluate(() => window.__campos);
   assert.strictEqual(campos[CEP], '80010000');
   assert.strictEqual(campos[VALOR], '1299.90');
@@ -122,8 +168,9 @@ const PAI = '33462945946907';
   assert.ok(r.ok, 'campo escondido não deveria bloquear');
 
   // 6) Grupos e funções: CEP inválido só bloqueia para quem a regra vale.
-  async function salvarCom(regra, agente) {
+  async function salvarCom(regra, agente, rotuloBloqueado) {
     const pg = await browser.newPage();
+    if (rotuloBloqueado) await pg.addInitScript(() => { window.__rotuloBloqueado = true; });
     await pg.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
     await pg.addInitScript((a) => { window.__agente = a; }, agente);
     await pg.addInitScript(mock);
@@ -143,6 +190,7 @@ const PAI = '33462945946907';
   const n1 = { user: { role: 'agent', custom_role_id: 7 }, grupos: [{ id: 20 }] };
   const supervisor = { user: { role: 'agent' }, grupos: [{ id: 10 }] };
   assert.strictEqual(await salvarCom({}, n1), 'bloqueou', 'sem condição bloqueia todo mundo');
+  assert.strictEqual(await salvarCom({}, n1, true), 'bloqueou', 'se o Zendesk recusar o ⚠, o bloqueio continua');
   assert.strictEqual(await salvarCom({ grupos: [10], gruposModo: 'exceto' }, supervisor), 'salvou', 'grupo liberado');
   assert.strictEqual(await salvarCom({ grupos: [10], gruposModo: 'exceto' }, n1), 'bloqueou');
   assert.strictEqual(await salvarCom({ grupos: [20] }, supervisor), 'salvou', 'regra só para outro grupo');

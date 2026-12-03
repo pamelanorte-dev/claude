@@ -24,6 +24,38 @@
 
   function pathValor(id) { return 'ticket.customField:custom_field_' + id; }
   function pathVisivel(id) { return 'ticketFields:custom_field_' + id + '.isVisible'; }
+  function pathRotulo(id) { return 'ticketFields:custom_field_' + id + '.label'; }
+  var rotulos = {}; // campo -> nome como aparece no formulário
+
+  // Marca "⚠" no nome dos campos com erro. O Zendesk não deixa apps mudarem a cor dos campos;
+  // se ele também não aceitar mudar o nome, a marcação é desligada sem afetar o resto.
+  var MARCA = '⚠ ';
+  var MARCA_RE = /^⚠\s*/;
+  var marcados = {}; // campo -> nome original
+  var marcarSuportado = true;
+
+  function marcarCampos(lista) {
+    if (!marcarSuportado) return;
+    var deveMarcar = {};
+    lista.forEach(function (i) { if (i.bloqueia) deveMarcar[i.regra.campo] = true; });
+    var ajustes = {};
+    Object.keys(deveMarcar).forEach(function (id) {
+      if (!(id in marcados) && rotulos[id]) {
+        marcados[id] = rotulos[id];
+        ajustes[pathRotulo(id)] = MARCA + rotulos[id];
+      }
+    });
+    Object.keys(marcados).forEach(function (id) {
+      if (!deveMarcar[id]) {
+        ajustes[pathRotulo(id)] = marcados[id];
+        delete marcados[id];
+      }
+    });
+    if (!Object.keys(ajustes).length) return;
+    client.set(ajustes).then(function (res) {
+      if (res && res.errors && Object.keys(res.errors).length) marcarSuportado = false;
+    }).catch(function () { marcarSuportado = false; });
+  }
 
   function normalizarValor(v) {
     if (v === null || v === undefined) return '';
@@ -36,19 +68,22 @@
     });
   }
 
-  function nomeDaRegra(r) { return r.nome || ('Campo ' + r.campo); }
+  function nomeDaRegra(r) { return rotulos[r.campo] || r.nome || ('Campo ' + r.campo); }
 
   // Lê valor, visibilidade, formulário e status de uma só vez.
   function lerTicket() {
     var paths = ['ticket.form.id', 'ticket.status', 'ticket.assignee.group'];
     regras.forEach(function (r) {
-      paths.push(pathValor(r.campo), pathVisivel(r.campo));
+      paths.push(pathValor(r.campo), pathVisivel(r.campo), pathRotulo(r.campo));
     });
     return client.get(paths).then(function (res) {
       var erros = res.errors || {};
       var campos = {};
       regras.forEach(function (r) {
         var visivel = !erros[pathVisivel(r.campo)] && res[pathVisivel(r.campo)] === true;
+        if (res[pathRotulo(r.campo)]) {
+          rotulos[r.campo] = String(res[pathRotulo(r.campo)]).replace(MARCA_RE, '').replace(/\*$/, '').trim();
+        }
         campos[r.campo] = {
           presente: visivel,
           valor: normalizarValor(res[pathValor(r.campo)])
@@ -139,6 +174,7 @@
     return lerTicket().then(function (estado) {
       var lista = avaliar(estado);
       render(lista);
+      marcarCampos(lista);
       return lista;
     });
   }
@@ -169,11 +205,14 @@
     return lerTicket().then(function (estado) {
       var lista = avaliar(estado);
       render(lista);
+      marcarCampos(lista);
       var bloqueios = lista.filter(function (i) { return i.bloqueia; });
       if (bloqueios.length) {
-        var msg = 'Corrija antes de salvar:\n' + bloqueios.map(function (i) {
-          return '• ' + nomeDaRegra(i.regra) + ': ' + i.resultado.erro;
-        }).join('\n');
+        abrirJanelaDeErros(bloqueios);
+        var nomes = bloqueios.map(function (i) { return nomeDaRegra(i.regra); });
+        var msg = bloqueios.length === 1
+          ? 'Ticket não salvo. Corrija o campo ' + nomes[0] + ': ' + bloqueios[0].resultado.erro
+          : 'Ticket não salvo. ' + bloqueios.length + ' campos fora do padrão: ' + nomes.join(', ') + '. Veja os detalhes na janela aberta.';
         return Promise.reject(msg);
       }
       // Grava os valores já normalizados (ex.: CEP só com dígitos).
@@ -189,6 +228,32 @@
       // Falha ao ler o ticket: não trava o agente por erro do próprio app.
       console.error('[Validador de Campos] erro ao validar no salvamento', e);
       return true;
+    });
+  }
+
+  // Janela própria com um campo por linha (o aviso do Zendesk não aceita formatação).
+  var janelaAberta = null;
+  function abrirJanelaDeErros(bloqueios) {
+    var itens = bloqueios.map(function (i) {
+      return {
+        nome: nomeDaRegra(i.regra), erro: i.resultado.erro, valor: String(i.valor).slice(0, 80),
+        tipo: i.regra.tipo, prefixos: i.regra.prefixos
+      };
+    });
+    var altura = Math.min(600, 170 + itens.length * 112);
+    try {
+      if (janelaAberta) client.instance(janelaAberta).invoke('destroy');
+    } catch (e) { /* janela anterior já fechada */ }
+    client.invoke('instances.create', {
+      location: 'modal',
+      url: 'assets/modal.html#' + encodeURIComponent(JSON.stringify(itens)),
+      size: { width: '480px', height: altura + 'px' }
+    }).then(function (ctx) {
+      janelaAberta = ctx['instances.create'][0].instanceGuid;
+    }).catch(function (e) {
+      // Se a janela não abrir, o aviso do Zendesk e a barra lateral continuam mostrando os erros.
+      console.error('[Validador de Campos] não foi possível abrir a janela de erros', e);
+      janelaAberta = null;
     });
   }
 

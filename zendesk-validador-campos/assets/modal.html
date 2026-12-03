@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: #fff; color: #1f2a33; }
+    body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+    header { display: flex; gap: 12px; align-items: center; padding: 18px 22px 14px; border-bottom: 1px solid #edf0f3; }
+    .icone { flex: 0 0 36px; height: 36px; border-radius: 50%; background: #fdecee; color: #c9303e; display: grid; place-items: center; }
+    h1 { font-size: 16px; margin: 0; }
+    .sub { margin: 2px 0 0; color: #5f6b76; font-size: 13px; }
+    ol { list-style: none; margin: 0; padding: 4px 22px; flex: 1; min-height: 0; overflow-y: auto; }
+    li { padding: 12px 0; border-bottom: 1px solid #edf0f3; }
+    li:last-child { border-bottom: 0; }
+    .campo { font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+    .num { color: #c9303e; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .erro { color: #8c232c; margin: 2px 0 0; }
+    .valor { color: #5f6b76; font-size: 12.5px; margin: 4px 0 0; }
+    .valor code { background: #f4f6f8; border: 1px solid #dde2e7; border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, Menlo, Consolas, monospace; color: #1f2a33; }
+    .valor mark { background: #fbd5d9; color: #a3101f; font-weight: 700; border-radius: 2px; padding: 0 1px; }
+    .legenda-letras { color: #a3101f; font-size: 12px; margin: 2px 0 0; }
+    footer { display: flex; justify-content: flex-end; padding: 12px 22px 18px; border-top: 1px solid #edf0f3; }
+    button { font: inherit; font-weight: 600; background: #1f73b7; color: #fff; border: 0; border-radius: 8px; padding: 9px 20px; cursor: pointer; }
+    button:hover { background: #155a90; }
+    button:focus-visible { outline: 3px solid rgba(31, 115, 183, .35); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="icone" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>
+    </div>
+    <div>
+      <h1 id="titulo">Ticket não salvo</h1>
+      <p class="sub">Corrija os campos abaixo e salve de novo.</p>
+    </div>
+  </header>
+  <ol id="lista"></ol>
+  <footer><button id="ok" type="button">Entendi, vou corrigir</button></footer>
+
+  <script src="https://static.zdassets.com/zendesk_app_framework_sdk/2.0/zaf_sdk.min.js"></script>
+  <script src="modal.js"></script>
+</body>
+</html>
