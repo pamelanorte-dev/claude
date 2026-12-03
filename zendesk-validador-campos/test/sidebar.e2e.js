@@ -252,6 +252,7 @@ const PAI = '33462945946907';
   assert.match(r.msg, /Coloque o cliente como solicitante!/);
 
   // 8) Log de bloqueios: grava um registro por campo bloqueado, sem o conteúdo digitado.
+  let textoRodape = '';
   async function salvarComLog(extra) {
     const pg = await browser.newPage();
     await pg.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
@@ -269,10 +270,12 @@ const PAI = '33462945946907';
       await new Promise((ok) => setTimeout(ok, 100));
       return window.__logs || [];
     }, CEP);
+    textoRodape = await pg.textContent('#app');
     await pg.close();
     return r;
   }
   let logs = await salvarComLog({ log: JSON.stringify({ ativo: true, objeto: 'validador_log' }) });
+  assert.match(textoRodape, /Registro de bloqueios ligado · último bloqueio gravado/);
   assert.strictEqual(logs.length, 1);
   assert.strictEqual(logs[0].url, '/api/v2/custom_objects/validador_log/records');
   const reg = logs[0].body.custom_object_record;
@@ -285,6 +288,7 @@ const PAI = '33462945946907';
   assert.strictEqual((await salvarComLog({})).length, 0, 'log desligado não grava');
   // Falha ao gravar não impede o bloqueio nem gera erro.
   assert.strictEqual((await salvarComLog({ log: JSON.stringify({ ativo: true, objeto: 'validador_log' }), falha: true })).length, 0);
+  assert.match(textoRodape, /não foi possível gravar \(Forbidden \(HTTP 403\)\)/, 'falha aparece na barra lateral');
 
   // 5) Configuração quebrada não trava o agente.
   const p2 = await browser.newPage();

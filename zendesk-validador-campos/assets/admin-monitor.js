@@ -69,6 +69,36 @@
       });
     }
 
+    // Grava um registro de teste e lê de volta: mostra se gravar e ler estão funcionando.
+    function testarRegistro(botao) {
+      var cfg = configLog();
+      var base = '/api/v2/custom_objects/' + encodeURIComponent(cfg.objeto) + '/records';
+      botao.disabled = true;
+      botao.textContent = 'Testando…';
+      client.request({
+        url: base, type: 'POST', contentType: 'application/json',
+        data: JSON.stringify({ custom_object_record: { name: 'Teste do registro', custom_object_fields: {
+          evento: 'teste', ts: Math.floor(Date.now() / 1000), erro: 'Registro de teste criado pela tela de admin' } } })
+      }).then(function (d) {
+        var id = d && d.custom_object_record && d.custom_object_record.id;
+        return client.request({ url: base + '?page[size]=100&sort=-id', type: 'GET' }).catch(function () {
+          return client.request({ url: base + '?page[size]=100', type: 'GET' });
+        }).then(function (l) {
+          var achou = (l.custom_object_records || []).some(function (r) { return r.id === id; });
+          var total = (l.custom_object_records || []).filter(function (r) { return (r.custom_object_fields || {}).evento !== 'teste'; }).length;
+          mon.teste = { ok: true, texto: 'Gravação e leitura funcionando' + (achou ? '' : ' (o registro de teste ainda não apareceu na lista)') +
+            '. Bloqueios de agentes encontrados na primeira página: ' + total + '. ' +
+            (total ? '' : 'Se você já gerou bloqueios, confira se recarregou o Zendesk (F5) depois de ativar e veja o aviso na barra lateral do ticket.') };
+        });
+      }).catch(function (e) {
+        mon.teste = { ok: false, texto: 'Não foi possível gravar no Log do Validador: ' + ctx.mensagemErroApi(e) +
+          (e && e.status ? ' (HTTP ' + e.status + ')' : '') };
+      }).then(function () {
+        mon.registros = null;
+        ctx.render();
+      });
+    }
+
     function salvarLog(cfg) {
       return ctx.salvarConfiguracao({ log: JSON.stringify(cfg) });
     }
@@ -124,12 +154,15 @@
       };
     }
 
-    function buscarPaginas(primeira, proxima) {
+    // parar(paginaAtual): true quando já não há registros do período (lista em ordem do mais novo para o mais antigo).
+    function buscarPaginas(primeira, proxima, parar) {
       var lista = [];
       function pagina(req) {
         return client.request(req).then(function (d) {
-          lista = lista.concat(d.custom_object_records || []);
+          var recs = d.custom_object_records || [];
+          lista = lista.concat(recs);
           var temMais = d.meta && d.meta.has_more && d.meta.after_cursor;
+          if (temMais && parar && parar(recs)) temMais = false;
           if (temMais && lista.length < LIMITE_REGISTROS) return pagina(proxima(d.meta.after_cursor));
           mon.truncado = !!temMais;
           return lista;
@@ -151,14 +184,24 @@
         return { url: base + '/search?page[size]=100' + (cursor ? '&page[after]=' + encodeURIComponent(cursor) : ''),
           type: 'POST', contentType: 'application/json', data: corpo };
       }
-      function lista(cursor) {
-        return { url: base + '?page[size]=100' + (cursor ? '&page[after]=' + encodeURIComponent(cursor) : ''), type: 'GET' };
+      function lista(cursor, ordenar) {
+        return { url: base + '?page[size]=100' + (ordenar ? '&sort=-id' : '') + (cursor ? '&page[after]=' + encodeURIComponent(cursor) : ''), type: 'GET' };
       }
-      buscarPaginas(busca(), busca).catch(function () {
-        // Sem a busca filtrada, lê a lista e filtra aqui.
+      // Só para de paginar se a página veio mesmo do mais novo para o mais antigo e já está toda fora do período.
+      function antigos(recs) {
+        if (recs.length < 2) return false;
+        var ts = recs.map(function (r) { return lerCampos(r).ts; });
+        var decrescente = ts.every(function (t, k) { return !k || ts[k - 1] >= t; }) && ts[0] > ts[ts.length - 1];
+        return decrescente && ts.every(function (t) { return t < desde; });
+      }
+      // 1) Lista direta, do mais novo para o mais antigo (aparece na hora; a busca depende de um índice que demora).
+      // 2) Lista sem ordenação. 3) Busca filtrada.
+      buscarPaginas(lista(null, true), function (c) { return lista(c, true); }, antigos).catch(function () {
         return buscarPaginas(lista(), lista);
+      }).catch(function () {
+        return buscarPaginas(busca(), busca);
       }).then(function (recs) {
-        mon.registros = recs.map(lerCampos).filter(function (r) { return r.ts >= desde; })
+        mon.registros = recs.map(lerCampos).filter(function (r) { return r.ts >= desde && r.evento !== 'teste'; })
           .sort(function (a, b) { return b.ts - a.ts; });
         mon.carregadoPeriodo = mon.periodo;
       }).catch(function (e) {
@@ -317,7 +360,9 @@
       var pronto = garantirCarga();
       var cabecalho = '<div class="ferramentas">' + seletorPeriodo() + '<span class="espaco"></span>' +
         '<button class="btn" data-acao="recarregar-log">Atualizar</button>' +
-        (cfg.ativo !== false ? '<button class="btn link" data-acao="pausar-log">Pausar registro</button>' : '') + '</div>';
+        '<button class="btn" data-acao="testar-log">Testar registro</button>' +
+        (cfg.ativo !== false ? '<button class="btn link" data-acao="pausar-log">Pausar registro</button>' : '') + '</div>' +
+        (mon.teste ? '<div class="faixa ' + (mon.teste.ok ? 'ok-faixa' : 'erro-faixa') + '">' + esc(mon.teste.texto) + '</div>' : '');
       if (!pronto) {
         el.innerHTML = avisoEstado(cfg) + cabecalho + '<div class="cartao carregando"><span class="spinner"></span> Carregando registros…</div>';
         return;
@@ -689,6 +734,7 @@
       else if (acao === 'retomar-log') pausar(true);
       else if (acao === 'recarregar-log') { mon.registros = null; ctx.render(); }
       else if (acao === 'exportar-log') exportarLog();
+      else if (acao === 'testar-log') testarRegistro(alvo);
       else if (acao === 'exportar-agentes') exportarAgentes();
       else if (acao === 'limpar-filtros') { mon.filtro = { regra: '', agente: '', grupo: '', de: '', ate: '', busca: '' }; ctx.render(); }
       else if (acao === 'abrir-agente') {

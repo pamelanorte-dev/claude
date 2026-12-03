@@ -67,7 +67,24 @@ window.ZAFClient = { init: function () { return {
       if (o.type === 'POST') { window.__camposObjeto.push(JSON.parse(o.data).custom_object_field); return json({}); }
       return json({ custom_object_fields: window.__camposObjeto.concat([{ key: 'ts' }]) });
     }
+    if (o.url === '/api/v2/custom_objects/validador_log/records' && o.type === 'POST') {
+      var novo = JSON.parse(o.data).custom_object_record;
+      novo.id = 'teste-' + window.__registros.length;
+      novo.created_at = new Date().toISOString();
+      window.__registros.push(novo);
+      return json({ custom_object_record: novo });
+    }
+    if (o.url.indexOf('/api/v2/custom_objects/validador_log/records?') === 0) {
+      // Lista direta (sem índice), do mais novo para o mais antigo quando pedir sort=-id.
+      window.__listou = (window.__listou || 0) + 1;
+      var todos = window.__registros.slice().sort(function (a, b) { return b.custom_object_fields.ts - a.custom_object_fields.ts; });
+      var dep = /page\\[after\\]=([^&]+)/.exec(o.url);
+      var i0 = dep ? Number(dep[1]) : 0;
+      var mais2 = i0 + 10 < todos.length;
+      return json({ custom_object_records: todos.slice(i0, i0 + 10), meta: { has_more: mais2, after_cursor: mais2 ? String(i0 + 10) : null } });
+    }
     if (o.url.indexOf('/api/v2/custom_objects/validador_log/records/search') === 0) {
+      window.__buscou = true;
       var desde = JSON.parse(o.data).filter['custom_object_fields.ts'].$gte;
       var lista = window.__registros.filter(function (r) { return r.custom_object_fields.ts >= desde; });
       // Duas páginas, para testar a paginação.
@@ -186,6 +203,17 @@ window.ZAFClient = { init: function () { return {
   const textoLog = fs.readFileSync(await csvLog.path(), 'utf8');
   assert.strictEqual(textoLog.trim().split('\r\n').length, 18, 'cabeçalho + 17 registros');
   assert.ok(!/8OO1O/.test(textoLog));
+
+  // ---- Leitura pela lista direta (sem depender do índice de busca).
+  assert.ok(await page.evaluate(() => window.__listou > 0 && !window.__buscou), 'usa a lista direta');
+  // ---- Testar registro: grava e lê de volta; o registro de teste não entra nas contagens.
+  await page.click('#abas [data-aba="painel"]');
+  await page.waitForSelector('[data-acao="testar-log"]');
+  await page.click('[data-acao="testar-log"]');
+  await page.waitForSelector('.ok-faixa');
+  assert.match(await page.textContent('.ok-faixa'), /Gravação e leitura funcionando/);
+  await page.waitForSelector('.resumo .valor');
+  assert.strictEqual(await page.textContent('.resumo .valor'), '16', 'teste não conta como bloqueio');
 
   // ---- Na aba Regras, o estado aparece como ligado.
   await page.click('#abas [data-aba="regras"]');

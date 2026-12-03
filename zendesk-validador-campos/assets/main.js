@@ -172,6 +172,22 @@
 
   // ------------------------------------------------------------ UI
 
+  // Rodapé da barra lateral: mostra se o registro de bloqueios está ligado e se a última gravação falhou.
+  function rodapeLog() {
+    if (!log.ativo) return '';
+    if (log.status === 'erro') {
+      return '<p class="log-status erro">Registro de bloqueios: não foi possível gravar (' + escapar(log.erro) + '). ' +
+        'Verifique a permissão da sua função no objeto Log do Validador.</p>';
+    }
+    return '<p class="log-status">● Registro de bloqueios ligado' + (log.status === 'ok' ? ' · último bloqueio gravado' : '') + '</p>';
+  }
+  function atualizarRodapeLog() {
+    var el = document.querySelector('.log-status');
+    if (el) el.outerHTML = rodapeLog();
+    else document.getElementById('app').insertAdjacentHTML('beforeend', rodapeLog());
+    resize();
+  }
+
   function render(lista) {
     var el = document.getElementById('app');
     if (erroConfig) {
@@ -181,7 +197,7 @@
       return resize();
     }
     if (!lista.length) {
-      el.innerHTML = '<p class="vazio">Nenhum campo validado neste formulário.</p>';
+      el.innerHTML = '<p class="vazio">Nenhum campo validado neste formulário.</p>' + rodapeLog();
       return resize();
     }
     var bloqueios = lista.filter(function (i) { return i.bloqueia; }).length;
@@ -203,7 +219,7 @@
         '<div class="nome">' + escapar(nomeDaRegra(i.regra)) + '</div>' + msg + '</div></li>';
     }).join('');
 
-    el.innerHTML = resumo + '<ul>' + itens + '</ul>';
+    el.innerHTML = resumo + '<ul>' + itens + '</ul>' + rodapeLog();
     resize();
   }
 
@@ -308,8 +324,16 @@
           data: JSON.stringify({ custom_object_record: { name: nome.slice(0, 120), custom_object_fields: campos } })
         });
       }));
+    }).then(function () {
+      log.status = 'ok';
+      log.erro = '';
+      atualizarRodapeLog();
     }).catch(function (e) {
       falhasLog++;
+      log.status = 'erro';
+      log.erro = (e && (e.responseJSON && (e.responseJSON.description || e.responseJSON.error) || e.statusText)) || String(e);
+      if (e && e.status) log.erro += ' (HTTP ' + e.status + ')';
+      atualizarRodapeLog();
       console.warn('[Validador de Campos] não foi possível gravar o log de bloqueios', e);
     });
   }
