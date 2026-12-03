@@ -335,6 +335,13 @@
     else if (acao === 'excluir') excluir(i);
     else if (acao === 'fechar') fecharEditor();
     else if (acao === 'importar') importar();
+    else if (acao === 'usar-solicitante') {
+      $('busca-campo').value = '';
+      $('tipo').value = 'solicitante_cliente';
+      aoTrocarTipo();
+      renderCampos(selecionados('lista-campos'));
+      $('info-solicitante').scrollIntoView({ block: 'center' });
+    }
   });
 
   document.addEventListener('change', function (ev) {
@@ -428,8 +435,15 @@
         (f && f.ticket_field_ids || []).forEach(function (cid) { permitidos[String(cid)] = true; });
       });
     }
-    renderLista('lista-campos', ITENS.campos(), sel, $('busca-campo').value.trim().toLowerCase(),
+    var termo = $('busca-campo').value.trim().toLowerCase();
+    renderLista('lista-campos', ITENS.campos(), sel, termo,
       permitidos ? function (x) { return permitidos[x.id]; } : null);
+    // O Solicitante não é campo personalizado: quem procura por ele aqui ganha um atalho para o tipo certo.
+    if (termo.length >= 3 && /^(solic|requer|reque)/.test(termo)) {
+      $('lista-campos').insertAdjacentHTML('afterbegin',
+        '<div class="atalho-solicitante"><span><b>Solicitante</b> não é um campo personalizado; ele tem um tipo de regra próprio.</span>' +
+        '<button type="button" class="btn primario" data-acao="usar-solicitante">Usar regra "Solicitante deve ser o cliente"</button></div>');
+    }
     avisoCampo();
   }
 

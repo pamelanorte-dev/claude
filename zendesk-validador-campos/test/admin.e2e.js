@@ -179,7 +179,10 @@ async function abrir(browser, antes) {
 
   // Regra do solicitante: sem lista de campos nem teste; vale "exceto Administrador".
   await page.click('#btn-nova');
-  await page.selectOption('#tipo', 'solicitante_cliente');
+  // Quem procura "solicitante" na lista de campos ganha o atalho para o tipo certo.
+  await page.fill('#busca-campo', 'solici');
+  await page.click('[data-acao="usar-solicitante"]');
+  assert.strictEqual(await page.inputValue('#tipo'), 'solicitante_cliente');
   assert.ok(await page.isHidden('#bloco-campos'), 'lista de campos some');
   assert.ok(await page.isVisible('#info-solicitante'));
   assert.ok(await page.isHidden('#etapa-teste'));

@@ -218,3 +218,5 @@ details.secao textarea { min-height: 200px; font: 12px/1.45 ui-monospace, Menlo,
 /* Regra do solicitante */
 .aviso.info { background: var(--azul-claro); color: #1b4f7a; line-height: 1.5; }
 .pill.t-solicitante_cliente { background: #f3e8fd; color: #6b2fa3; }
+.atalho-solicitante { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; background: #f3e8fd; color: #4a1f73; font-size: 13px; border-bottom: 1px solid var(--borda); }
+.atalho-solicitante .btn { padding: 6px 12px; font-size: 13px; }
