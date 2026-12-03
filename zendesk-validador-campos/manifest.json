@@ -21,7 +21,7 @@
       }
     }
   },
-  "version": "1.4.0",
+  "version": "1.4.1",
   "frameworkVersion": "2.0",
   "parameters": [
     {
@@ -39,6 +39,12 @@
       "name": "avisar_ao_digitar",
       "type": "checkbox",
       "default": true
+    },
+    {
+      "name": "log",
+      "type": "hidden",
+      "required": false,
+      "default": ""
     }
   ]
 }

@@ -73,9 +73,9 @@
       return ctx.salvarConfiguracao({ log: JSON.stringify(cfg) });
     }
 
+    // Sem janela de confirmação: o Zendesk pode bloquear window.confirm dentro do app. O texto do cartão já explica.
     function ativar(botao) {
-      if (!window.confirm('Ativar o registro de bloqueios?\n\nO app vai criar no Zendesk o objeto personalizado "Log do Validador" ' +
-        '(se ainda não existir) e passar a gravar um registro a cada bloqueio.\n\nNenhum campo, ticket ou regra existente é alterado.')) return;
+      estado.erroLog = '';
       botao.disabled = true;
       botao.textContent = 'Ativando…';
       prepararObjeto().then(function () {
@@ -87,8 +87,10 @@
       }).catch(function (e) {
         botao.disabled = false;
         botao.textContent = 'Ativar registro de bloqueios';
-        ctx.toast('Não foi possível ativar: ' + ctx.mensagemErroApi(e) +
-          '. Objetos personalizados precisam estar disponíveis no plano do Zendesk.', true);
+        estado.erroLog = 'Não foi possível ativar o registro: ' + ctx.mensagemErroApi(e) +
+          '. Verifique se objetos personalizados estão disponíveis no plano do Zendesk.';
+        ctx.toast(estado.erroLog, true);
+        ctx.render();
       });
     }
 
@@ -297,7 +299,8 @@
             '(ex.: <code>9AA9A-999</code>), nunca o valor em si.</li>' +
           '<li>Se o Zendesk recusar a gravação, o agente não é afetado: o bloqueio continua normal.</li>' +
         '</ul>' +
-        '<button class="btn primario" data-acao="ativar-log">Ativar registro de bloqueios</button></div>';
+        '<button class="btn primario" data-acao="ativar-log">Ativar registro de bloqueios</button>' +
+        (estado.erroLog ? '<div class="faixa erro-faixa">' + esc(estado.erroLog) + '</div>' : '') + '</div>';
     }
 
     function avisoEstado(cfg) {

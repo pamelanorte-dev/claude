@@ -318,3 +318,5 @@ button.cartao.clicavel:hover { border-color: var(--azul); }
 .problemas .nivel-aviso .selo { background: var(--laranja-claro); color: var(--laranja); }
 .icone-grande.ok { color: var(--verde); background: var(--verde-claro); }
 .tabela code, .rodape-log code { white-space: nowrap; }
+.linha-log { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--linha); }
+.ativar .faixa { margin: 14px auto 0; max-width: 620px; }

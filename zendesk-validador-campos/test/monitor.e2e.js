@@ -94,6 +94,10 @@ window.ZAFClient = { init: function () { return {
   await page.waitForSelector('.regra');
   const shot = (nome) => pastaPrints && page.screenshot({ path: path.join(pastaPrints, nome), fullPage: true });
 
+  // ---- O botão de ativar também fica na aba Regras, em Configurações gerais.
+  assert.match(await page.textContent('.linha-log'), /Registro de bloqueios: desligado/);
+  assert.ok(await page.isVisible('.linha-log [data-acao="ativar-log"]'));
+
   // ---- Inconsistências: contador na aba, selo na regra e detalhes.
   assert.strictEqual(await page.textContent('#contador-saude'), '3');
   assert.match(await page.textContent('.regra:nth-child(3)'), /1 inconsistência/);
@@ -182,6 +186,10 @@ window.ZAFClient = { init: function () { return {
   const textoLog = fs.readFileSync(await csvLog.path(), 'utf8');
   assert.strictEqual(textoLog.trim().split('\r\n').length, 18, 'cabeçalho + 17 registros');
   assert.ok(!/8OO1O/.test(textoLog));
+
+  // ---- Na aba Regras, o estado aparece como ligado.
+  await page.click('#abas [data-aba="regras"]');
+  assert.match(await page.textContent('.linha-log'), /ligado/);
 
   // ---- Pausar não apaga nada.
   await page.click('#abas [data-aba="painel"]');

@@ -127,6 +127,7 @@
         estado.funcoes = FUNCOES_PADRAO.concat(res[4].map(function (cr) { return { id: 'cr:' + cr.id, nome: cr.name }; }).sort(porNome));
         estado.funcoes.forEach(function (f) { estado.funcoesPorId[f.id] = f; });
         $('abas').hidden = false;
+        monitor = window.MonitorAdmin(ctx);
         render();
       });
     }).catch(function (e) {
@@ -347,7 +348,7 @@
         '<div class="cartao ok"><div class="valor">' + ativas.length + '</div><div class="legenda">regras ativas</div></div>' +
         '<div class="cartao info"><div class="valor">' + Object.keys(camposProtegidos).length + '</div><div class="legenda">campos validados</div></div>' +
         '<div class="cartao neutro"><div class="valor">' + (estado.regras.length - ativas.length) + '</div><div class="legenda">regras desativadas</div></div>' +
-        '<button type="button" class="cartao ' + (listaProblemas.length ? 'alerta' : 'ok') + ' clicavel" data-acao="ir-saude"><div class="valor">' + listaProblemas.length + '</div>' +
+        '<button type="button" class="cartao ' + (listaProblemas.some(function (p) { return p.nivel === 'erro'; }) ? 'alerta' : listaProblemas.length ? 'atencao' : 'ok') + ' clicavel" data-acao="ir-saude"><div class="valor">' + listaProblemas.length + '</div>' +
           '<div class="legenda">inconsistências' + (listaProblemas.length ? ' · ver' : '') + '</div></button>' +
       '</div>' +
       '<div class="ferramentas">' +
@@ -360,7 +361,7 @@
           'Valores antigos fora do padrão (ex.: vindos de integração) só bloqueiam se o agente alterar o campo</label>' +
         '<label class="interruptor"><input type="checkbox" id="opt-avisar"' + (avisar ? ' checked' : '') + '><span class="trilho"></span>' +
           'Avisar o agente enquanto ele digita (além de bloquear ao salvar)</label>' +
-      '</div></section>' +
+      '</div>' + blocoLog() + '</section>' +
       '<details class="cartao secao"><summary>Importar / exportar regras (JSON)</summary>' +
         '<p class="dica">Use para copiar regras entre ambientes (ex.: sandbox → produção) ou fazer backup.</p>' +
         '<textarea id="json-regras" spellcheck="false">' + esc(JSON.stringify(estado.regras.map(limparRegra), null, 2)) + '</textarea>' +
@@ -376,6 +377,25 @@
     });
     $('opt-somente').addEventListener('change', salvarOpcoes);
     $('opt-avisar').addEventListener('change', salvarOpcoes);
+  }
+
+  // Estado do registro de bloqueios, sempre visível em Configurações gerais.
+  function blocoLog() {
+    var cfg = {};
+    try { cfg = JSON.parse(estado.configuracoes.log || '{}') || {}; } catch (e) { cfg = {}; }
+    var texto, botao;
+    if (!cfg.objeto) {
+      texto = '<b>Registro de bloqueios: desligado.</b> Ative para ver o Painel, o ranking de Agentes e o Log.';
+      botao = '<button class="btn primario" data-acao="ativar-log">Ativar registro de bloqueios</button>';
+    } else if (cfg.ativo === false) {
+      texto = '<b>Registro de bloqueios: pausado.</b> Novos bloqueios não estão sendo gravados.';
+      botao = '<button class="btn" data-acao="retomar-log">Retomar</button>';
+    } else {
+      texto = '<b>Registro de bloqueios: ligado.</b> Cada bloqueio fica no Log (os agentes precisam recarregar o Zendesk após ativar).';
+      botao = '<button class="btn link" data-acao="pausar-log">Pausar</button>';
+    }
+    return '<div class="linha-log"><span>' + texto + '</span>' + botao + '</div>' +
+      (estado.erroLog ? '<div class="faixa erro-faixa">' + esc(estado.erroLog) + '</div>' : '');
   }
 
   function salvarOpcoes() {
