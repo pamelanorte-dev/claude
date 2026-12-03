@@ -319,7 +319,18 @@
   /**
    * Lê o JSON de regras da configuração do app e aponta erros de configuração.
    */
+  /**
+   * Lê o JSON de regras e aponta erros de configuração.
+   *
+   * Uma regra pode valer para vários campos: { "campos": [id1, id2], "nomes": { "id1": "CEP" }, ... }
+   * (o formato antigo { "campo": id, "nome": "..." } continua aceito).
+   *
+   * Por padrão devolve uma regra por campo (como o app do ticket usa), só com as ativas.
+   * Opções: { agrupadas: true } mantém uma regra por item da lista (tela de admin);
+   *         { incluirInativas: true } mantém as desativadas.
+   */
   function lerRegras(texto, opcoesLeitura) {
+    var op = opcoesLeitura || {};
     var lista;
     try {
       lista = JSON.parse(texto || '[]');
@@ -327,17 +338,43 @@
       throw new Error('JSON de regras inválido: ' + e.message);
     }
     if (!Array.isArray(lista)) throw new Error('As regras devem ser uma lista ([ ... ]).');
-    var incluirInativas = opcoesLeitura && opcoesLeitura.incluirInativas;
     lista.forEach(function (r, i) {
-      if (!r || !r.campo) throw new Error('Regra #' + (i + 1) + ' sem "campo".');
+      if (!r || typeof r !== 'object') throw new Error('Regra #' + (i + 1) + ' inválida.');
+      if (!r.campos && r.campo) {
+        r.campos = [r.campo];
+        if (r.nome) { r.nomes = {}; r.nomes[String(r.campo)] = r.nome; }
+      }
+      delete r.campo;
+      delete r.nome;
+      if (!Array.isArray(r.campos) || !r.campos.length) throw new Error('Regra #' + (i + 1) + ' sem campos.');
+      r.campos = r.campos.map(String);
       if (!tipos[r.tipo]) throw new Error('Regra #' + (i + 1) + ' com tipo desconhecido: "' + r.tipo + '". Tipos: ' + Object.keys(tipos).join(', '));
       if (r.tipo === 'regex') {
         try { new RegExp(r.padrao, r.flags || ''); } catch (e) { throw new Error('Regra #' + (i + 1) + ': regex inválida.'); }
       }
-      r.campo = String(r.campo);
       if (r.formatar === undefined) r.formatar = true;
     });
-    return incluirInativas ? lista : lista.filter(function (r) { return r.ativo !== false; });
+    if (!op.incluirInativas) lista = lista.filter(function (r) { return r.ativo !== false; });
+    if (op.agrupadas) return lista;
+    return expandir(lista);
+  }
+
+  // Uma regra por campo. Campos Numéricos/Decimais do Zendesk nunca recebem máscara.
+  function expandir(lista) {
+    var saida = [];
+    lista.forEach(function (r) {
+      r.campos.forEach(function (id) {
+        var copia = {};
+        Object.keys(r).forEach(function (k) {
+          if (k !== 'campos' && k !== 'nomes' && k !== 'camposNumericos') copia[k] = r[k];
+        });
+        copia.campo = id;
+        copia.nome = (r.nomes && r.nomes[id]) || undefined;
+        if (r.camposNumericos && r.camposNumericos.map(String).indexOf(id) >= 0) copia.mascara = false;
+        saida.push(copia);
+      });
+    });
+    return saida;
   }
 
   return {

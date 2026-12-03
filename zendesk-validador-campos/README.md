@@ -10,7 +10,7 @@ App privado para o Agent Workspace que **impede o agente de salvar o ticket** co
 | **Barra lateral do ticket** (novo e existente) | Mostra quais campos estão fora do padrão, avisa enquanto o agente digita e **bloqueia o salvamento** com a lista do que corrigir |
 
 Cada regra define:
-- **Campo** e, se quiser, **formulários** onde vale (vazio = todos)
+- **Um ou mais campos** com a mesma validação (ex.: todos os CEPs numa regra só) e, se quiser, **formulários** onde vale (vazio = todos)
 - **Tipo**: CEP, Valor (R$), Percentual, CPF, CNPJ, CPF ou CNPJ, Telefone, Número do pedido (com letra opcional no início, ex.: `R`), SKU e quantidade (`123456-1,987654321-2`), Somente números, E-mail, Texto, Expressão regular
 - **Obrigatório**, **status** em que vale (ex.: só ao Resolver), **mensagem personalizada**
 - **Bloquear enchimento**: `-`, `--`, `.`, `n/a`, `x`, `false`, `null`, `sem`, `nenhum`… são recusados (ligado por padrão). Sem a informação, o agente deixa o campo vazio

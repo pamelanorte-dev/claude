@@ -108,7 +108,7 @@
         estado.configuracoes = s;
         estado.regrasSalvas = s.regras || '[]';
         try {
-          estado.regras = V.lerRegras(estado.regrasSalvas, { incluirInativas: true });
+          estado.regras = V.lerRegras(estado.regrasSalvas, { incluirInativas: true, agrupadas: true });
         } catch (e) {
           estado.regras = [];
           toast('As regras salvas estavam com problema e não puderam ser lidas: ' + e.message, true);
@@ -148,11 +148,17 @@
       if (Array.isArray(v) && !v.length) return;
       limpa[k] = v;
     });
-    limpa.campo = Number(limpa.campo);
+    limpa.campos = (limpa.campos || []).map(Number);
+    if (limpa.camposNumericos) limpa.camposNumericos = limpa.camposNumericos.map(Number);
     return limpa;
   }
 
   // ------------------------------------------------------------ lista
+
+  function nomeDoCampo(r, id) {
+    var c = estado.camposPorId[String(id)];
+    return c ? c.title : ((r.nomes && r.nomes[String(id)]) || 'Campo ' + id);
+  }
 
   function descreverOnde(r) {
     var partes = [];
@@ -177,12 +183,20 @@
   function render() {
     var termo = estado.busca.trim().toLowerCase();
     var linhas = estado.regras.map(function (r, i) {
-      var campo = estado.camposPorId[String(r.campo)];
-      var nome = campo ? campo.title : (r.nome || 'Campo ' + r.campo);
+      var nomes = r.campos.map(function (id) { return nomeDoCampo(r, id); });
+      var faltando = r.campos.filter(function (id) { return !estado.camposPorId[String(id)]; }).length;
       var desc = V.descricoes[r.tipo] || { nome: r.tipo };
-      if (termo && (nome + ' ' + r.campo + ' ' + desc.nome).toLowerCase().indexOf(termo) < 0) return '';
+      if (termo && (nomes.join(' ') + ' ' + r.campos.join(' ') + ' ' + desc.nome).toLowerCase().indexOf(termo) < 0) return '';
       var alertas = '';
-      if (!campo) alertas += '<span class="tag alerta">campo não encontrado ou inativo</span>';
+      if (faltando) alertas += '<span class="tag alerta">' + faltando + ' campo(s) não encontrado(s) ou inativo(s)</span>';
+      var varios = r.campos.length > 1;
+      var listaNomes = nomes.slice(0, 4).map(function (n, k) {
+        return '<div>' + esc(n) + (varios ? ' <span class="id">' + esc(r.campos[k]) + '</span>' : '') + '</div>';
+      }).join('') +
+        (nomes.length > 4 ? '<div class="dica">+ ' + (nomes.length - 4) + ' campo(s)</div>' : '');
+      var ids = r.campos.length === 1
+        ? esc(r.campos[0]) + (estado.camposPorId[String(r.campos[0])] ? ' · ' + esc(NOMES_TIPO_CAMPO[estado.camposPorId[String(r.campos[0])].type] || '') : '')
+        : r.campos.length + ' campos';
       var extras = [];
       if (r.obrigatorio) extras.push('obrigatório');
       if (r.mascara) extras.push('com máscara');
@@ -191,8 +205,7 @@
       return '<tr class="' + (r.ativo === false ? 'inativa' : '') + '">' +
         '<td><label class="toggle" title="Ativar/desativar"><input type="checkbox" data-acao="ativar" data-i="' + i + '"' +
           (r.ativo === false ? '' : ' checked') + '><span></span></label></td>' +
-        '<td><div>' + esc(nome) + '</div><div class="id">' + esc(r.campo) +
-          (campo ? ' · ' + esc(NOMES_TIPO_CAMPO[campo.type] || campo.type) : '') + '</div>' + alertas + '</td>' +
+        '<td>' + listaNomes + '<div class="id">' + ids + '</div>' + alertas + '</td>' +
         '<td><span class="tag azul">' + esc(desc.nome) + '</span>' +
           (extras.length ? '<div class="dica">' + esc(extras.join(' · ')) + '</div>' : '') + '</td>' +
         '<td>' + descreverOnde(r) + '</td>' +
@@ -253,7 +266,7 @@
     var acao = alvo.getAttribute('data-acao');
     var i = Number(alvo.getAttribute('data-i'));
     if (acao === 'editar') abrirEditor(i);
-    else if (acao === 'duplicar') abrirEditor(-1, Object.assign({}, estado.regras[i], { campo: '' }));
+    else if (acao === 'duplicar') abrirEditor(-1, Object.assign({}, estado.regras[i], { campos: [], nomes: {} }));
     else if (acao === 'excluir') excluir(i);
     else if (acao === 'fechar') fecharEditor();
     else if (acao === 'importar') importar();
@@ -272,8 +285,8 @@
 
   function excluir(i) {
     var r = estado.regras[i];
-    var campo = estado.camposPorId[String(r.campo)];
-    if (!window.confirm('Excluir a regra do campo "' + (campo ? campo.title : r.campo) + '"?\n\nIsso só remove a validação. O campo e os valores dos tickets não são alterados.')) return;
+    var nomes = r.campos.map(function (id) { return nomeDoCampo(r, id); });
+    if (!window.confirm('Excluir a regra de ' + (nomes.length > 1 ? nomes.length + ' campos (' + nomes.join(', ') + ')' : 'o campo "' + nomes[0] + '"') + '?\n\nIsso só remove a validação. O campo e os valores dos tickets não são alterados.')) return;
     var novas = estado.regras.slice();
     novas.splice(i, 1);
     salvarNoZendesk(novas)
@@ -285,7 +298,7 @@
     var texto = $('json-regras').value;
     var regras;
     try {
-      regras = V.lerRegras(texto, { incluirInativas: true });
+      regras = V.lerRegras(texto, { incluirInativas: true, agrupadas: true });
     } catch (e) {
       return toast(e.message, true);
     }
@@ -354,7 +367,16 @@
       : 'Vale para todos os formulários.';
   }
 
-  function renderCampos(selecionado) {
+  function camposSelecionados() {
+    return Array.prototype.map.call(document.querySelectorAll('#lista-campos input:checked'), function (c) { return c.value; });
+  }
+
+  function linhaCampo(c, marcado) {
+    return '<label><input type="checkbox" value="' + c.id + '"' + (marcado ? ' checked' : '') + '> ' +
+      esc(c.title) + ' <span class="id">' + esc(NOMES_TIPO_CAMPO[c.type] || c.type) + ' · ' + c.id + '</span></label>';
+  }
+
+  function renderCampos(selecionados) {
     var termo = $('busca-campo').value.trim().toLowerCase();
     var forms = formsSelecionados();
     var permitidos = null;
@@ -365,32 +387,47 @@
         (f && f.ticket_field_ids || []).forEach(function (cid) { permitidos[String(cid)] = true; });
       });
     }
-    var opcoes = estado.campos.filter(function (c) {
+    // Marcados ficam sempre no topo; abaixo, os que batem com a busca.
+    var marcados = selecionados.map(function (id) {
+      return estado.camposPorId[id] || { id: id, title: 'Campo ' + id + ' (não encontrado)', type: '' };
+    });
+    var outros = estado.campos.filter(function (c) {
       var id = String(c.id);
-      if (id === String(selecionado)) return true;
+      if (selecionados.indexOf(id) >= 0) return false;
       if (permitidos && !permitidos[id]) return false;
       return !termo || (c.title + ' ' + id).toLowerCase().indexOf(termo) >= 0;
     });
-    $('campo').innerHTML = opcoes.map(function (c) {
-      return '<option value="' + c.id + '"' + (String(c.id) === String(selecionado) ? ' selected' : '') + '>' +
-        esc(c.title) + ' — ' + esc(NOMES_TIPO_CAMPO[c.type] || c.type) + ' · ' + c.id + '</option>';
-    }).join('');
+    $('lista-campos').innerHTML =
+      marcados.map(function (c) { return linhaCampo(c, true); }).join('') +
+      (marcados.length && outros.length ? '<hr>' : '') +
+      outros.map(function (c) { return linhaCampo(c, false); }).join('') ||
+      '<p class="dica">Nenhum campo encontrado.</p>';
     avisoCampo();
   }
 
   function avisoCampo() {
-    var c = estado.camposPorId[$('campo').value];
+    var sel = camposSelecionados();
     var tipo = $('tipo').value;
-    var aviso = '';
-    if (c && c.type === 'integer' && ['cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido'].indexOf(tipo) >= 0) {
-      aviso = 'Atenção: este campo é do tipo Numérico no Zendesk, que remove zeros à esquerda (CEP 01310-100 vira 1310100) e não aceita máscara (o valor será gravado só com números). Prefira um campo de Texto.';
-    } else if (c && c.type === 'decimal' && tipo === 'moeda') {
-      aviso = 'Campos Decimais já recusam letras no Zendesk. A regra ainda é útil para mínimo/máximo e para barrar valores negativos.';
+    $('campos-selecionados').textContent = sel.length
+      ? sel.length + ' campo(s) selecionado(s).'
+      : 'Nenhum campo selecionado.';
+    var avisos = [];
+    var titulo = function (id) { var c = estado.camposPorId[id]; return c ? c.title : id; };
+    var numericos = sel.filter(function (id) { var c = estado.camposPorId[id]; return c && c.type === 'integer'; });
+    var decimais = sel.filter(function (id) { var c = estado.camposPorId[id]; return c && c.type === 'decimal'; });
+    if (numericos.length && ['cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido'].indexOf(tipo) >= 0) {
+      avisos.push('Atenção: ' + numericos.map(titulo).join(', ') + ' é do tipo Numérico no Zendesk, que remove zeros à esquerda (CEP 01310-100 vira 1310100) e não aceita máscara (o valor será gravado só com números). Prefira campos de Texto.');
     }
-    var duplicada = estado.regras.some(function (r, i) {
-      return i !== estado.editando && String(r.campo) === $('campo').value && r.ativo !== false;
+    if (decimais.length && tipo === 'moeda') {
+      avisos.push('Campos Decimais já recusam letras no Zendesk. A regra ainda é útil para mínimo/máximo e para barrar valores negativos.');
+    }
+    var repetidos = sel.filter(function (id) {
+      return estado.regras.some(function (r, i) {
+        return i !== estado.editando && r.ativo !== false && r.campos.map(String).indexOf(id) >= 0;
+      });
     });
-    if (duplicada) aviso += (aviso ? ' ' : '') + 'Já existe outra regra ativa para este campo; as duas serão aplicadas.';
+    if (repetidos.length) avisos.push('Já existe outra regra ativa para ' + repetidos.map(titulo).join(', ') + '; as duas serão aplicadas.');
+    var aviso = avisos.join(' ');
     $('aviso-campo').textContent = aviso;
     $('aviso-campo').hidden = !aviso;
   }
@@ -405,7 +442,7 @@
     preencherSelectTipo();
     $('tipo').value = regra.tipo || 'cep';
     renderForms((regra.formularios || []).map(String));
-    renderCampos(regra.campo);
+    renderCampos((regra.campos || []).map(String));
     renderOpcoesTipo(regra);
     $('obrigatorio').checked = !!regra.obrigatorio;
     $('bloquearEnchimento').checked = regra.bloquearEnchimento !== false;
@@ -432,7 +469,7 @@
 
   function regraDoFormulario() {
     var r = {
-      campo: $('campo').value,
+      campos: camposSelecionados().map(Number),
       tipo: $('tipo').value,
       obrigatorio: $('obrigatorio').checked || undefined,
       formatar: $('formatar').checked,
@@ -441,9 +478,15 @@
       status: Array.prototype.map.call(document.querySelectorAll('#lista-status input:checked'), function (c) { return c.value; }),
       mensagem: $('mensagem').value.trim()
     };
-    var c = estado.camposPorId[r.campo];
-    if (c) r.nome = c.title;
-    var semMascara = c && (c.type === 'integer' || c.type === 'decimal');
+    r.nomes = {};
+    r.camposNumericos = [];
+    r.campos.forEach(function (id) {
+      var c = estado.camposPorId[String(id)];
+      if (!c) return;
+      r.nomes[String(id)] = c.title;
+      if (c.type === 'integer' || c.type === 'decimal') r.camposNumericos.push(id);
+    });
+    var semMascara = r.campos.length > 0 && r.camposNumericos.length === r.campos.length;
     if (estado.editando >= 0 && estado.regras[estado.editando].ativo === false) r.ativo = false;
     Array.prototype.forEach.call(document.querySelectorAll('#opcoes-tipo [data-opcao]'), function (el) {
       var k = el.getAttribute('data-opcao');
@@ -462,7 +505,7 @@
     var valor = $('teste-valor').value;
     if (!valor) { saida.className = 'dica'; saida.textContent = 'O resultado aparece aqui.'; return; }
     try {
-      var regra = V.lerRegras(JSON.stringify([Object.assign(regraDoFormulario(), { campo: 1, ativo: true })]))[0];
+      var regra = V.lerRegras(JSON.stringify([Object.assign(regraDoFormulario(), { campos: [1], camposNumericos: [], ativo: true })]))[0];
       var r = V.validar(valor, regra);
       saida.className = r.ok ? 'ok' : 'erro';
       saida.textContent = r.ok
@@ -475,9 +518,9 @@
   }
 
   $('busca-form').addEventListener('input', function () { renderForms(formsSelecionados()); });
-  $('lista-forms').addEventListener('change', function () { renderForms(formsSelecionados()); renderCampos($('campo').value); });
-  $('busca-campo').addEventListener('input', function () { renderCampos($('campo').value); });
-  $('campo').addEventListener('change', avisoCampo);
+  $('lista-forms').addEventListener('change', function () { renderForms(formsSelecionados()); renderCampos(camposSelecionados()); });
+  $('busca-campo').addEventListener('input', function () { renderCampos(camposSelecionados()); });
+  $('lista-campos').addEventListener('change', avisoCampo);
   $('tipo').addEventListener('change', function () { renderOpcoesTipo(regraDoFormulario()); avisoCampo(); testar(); });
   $('form-regra').addEventListener('input', function (ev) { if (ev.target.id !== 'busca-campo' && ev.target.id !== 'busca-form') testar(); });
   $('form-regra').addEventListener('change', testar);
@@ -491,7 +534,7 @@
   $('form-regra').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var regra = regraDoFormulario();
-    if (!regra.campo) { erroEditor('Escolha o campo.'); return; }
+    if (!regra.campos.length) { erroEditor('Marque pelo menos um campo.'); return; }
     try {
       V.lerRegras(JSON.stringify([regra]));
     } catch (e) {

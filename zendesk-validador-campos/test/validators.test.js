@@ -135,7 +135,33 @@ test('lerRegras', () => {
   assert.strictEqual(r[0].formatar, true);
   assert.throws(() => lerRegras('[{"campo": 1, "tipo": "xpto"}]'), /tipo desconhecido/);
   assert.throws(() => lerRegras('{'), /JSON de regras inválido/);
-  assert.throws(() => lerRegras('[{"tipo": "cep"}]'), /sem "campo"/);
+  assert.throws(() => lerRegras('[{"tipo": "cep"}]'), /sem campos/);
+  assert.throws(() => lerRegras('[{"campos": [], "tipo": "cep"}]'), /sem campos/);
+});
+
+test('regra com vários campos vira uma regra por campo', () => {
+  const texto = JSON.stringify([{
+    campos: [111, 222, 333], nomes: { 111: 'CEP Entrega', 222: 'CEP Fiscal' },
+    tipo: 'cep', mascara: true, camposNumericos: [333], formularios: [9]
+  }]);
+  const r = lerRegras(texto);
+  assert.deepStrictEqual(r.map((x) => x.campo), ['111', '222', '333']);
+  assert.strictEqual(r[0].nome, 'CEP Entrega');
+  assert.strictEqual(r[2].nome, undefined);
+  assert.deepStrictEqual(r[1].formularios, [9]);
+  assert.strictEqual(r[0].mascara, true);
+  assert.strictEqual(r[2].mascara, false, 'campo Numérico não recebe máscara');
+  // Agrupadas (tela de admin) mantém uma regra só.
+  const g = lerRegras(texto, { agrupadas: true });
+  assert.strictEqual(g.length, 1);
+  assert.deepStrictEqual(g[0].campos, ['111', '222', '333']);
+});
+
+test('formato antigo (campo único) continua aceito', () => {
+  const g = lerRegras('[{"campo": 5, "nome": "CEP", "tipo": "cep"}]', { agrupadas: true });
+  assert.deepStrictEqual(g[0].campos, ['5']);
+  assert.deepStrictEqual(g[0].nomes, { 5: 'CEP' });
+  assert.strictEqual(g[0].campo, undefined);
 });
 
 test('regras de exemplo são válidas', () => {

@@ -66,13 +66,16 @@ async function abrir(browser, antes) {
   const page = await abrir(browser);
   await page.waitForSelector('text=Nenhuma regra ainda');
 
+  const ids = () => page.$$eval('#lista-campos input', (os) => os.map((o) => o.value));
+  const marcar = (id) => page.check('#lista-campos input[value="' + id + '"]');
+
   // Cria regra de CEP limitada ao formulário "Troca e Devolução".
   await page.click('#btn-nova');
   await page.check('#lista-forms input[value="900"]');
-  const opcoes = await page.$$eval('#campo option', (os) => os.map((o) => o.value));
-  assert.deepStrictEqual(opcoes.sort(), ['33669974881435', '33670027501339', '56148796469019'], 'só campos do formulário, sem listas nem inativos');
+  assert.deepStrictEqual((await ids()).sort(), ['33669974881435', '33670027501339', '56148796469019'], 'só campos do formulário, sem listas nem inativos');
   await page.fill('#busca-campo', 'cep');
-  await page.selectOption('#campo', '56148796469019');
+  assert.deepStrictEqual(await ids(), ['56148796469019']);
+  await marcar('56148796469019');
   await page.selectOption('#tipo', 'cep');
   await page.check('#lista-status input[value="solved"]');
   await page.fill('#teste-valor', '-');
@@ -85,19 +88,56 @@ async function abrir(browser, antes) {
   const topo = page.locator('.painel > header button[type=submit]');
   assert.ok(await topo.isVisible());
   const caixa = await topo.boundingBox();
-  assert.ok(caixa.y < 200, 'botão salvar deveria estar no topo, y=' + caixa.y + ' scroll=' + await page.evaluate(() => window.scrollY));
+  assert.ok(caixa.y < 200, 'botão salvar deveria estar no topo, y=' + caixa.y);
   await topo.click();
   await page.waitForSelector('#editor', { state: 'hidden' });
 
   let salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
   assert.deepStrictEqual(salvo[0], {
-    campo: 56148796469019, tipo: 'cep', formatar: true, formularios: [900], status: ['solved'], nome: 'CEP'
+    campos: [56148796469019], nomes: { 56148796469019: 'CEP' },
+    tipo: 'cep', formatar: true, formularios: [900], status: ['solved']
   });
+
+  // Uma regra para VÁRIOS campos: os dois CEPs + valor, com busca no meio.
+  await page.click('#btn-nova');
+  await page.fill('#busca-campo', 'cep');
+  await marcar('56148796469019');
+  await marcar('40101977451035');
+  await page.fill('#busca-campo', 'pedido');
+  // Os marcados continuam visíveis (no topo) mesmo buscando outra coisa.
+  assert.deepStrictEqual(await ids(), ['56148796469019', '40101977451035', '33669974881435']);
+  assert.match(await page.textContent('#campos-selecionados'), /2 campo/);
+  await page.selectOption('#tipo', 'cep');
+  await page.check('[data-opcao="mascara"]');
+  assert.match(await page.textContent('#aviso-campo'), /zeros à esquerda/);
+  assert.match(await page.textContent('#aviso-campo'), /Já existe outra regra ativa para CEP/);
+  if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-multi.png') });
+  await page.click('#btn-salvar-regra');
+  await page.waitForSelector('#editor', { state: 'hidden' });
+  salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  assert.deepStrictEqual(salvo[1].campos, [56148796469019, 40101977451035]);
+  assert.deepStrictEqual(salvo[1].camposNumericos, [40101977451035]);
+  // No ticket: campo Texto recebe máscara, campo Numérico não.
+  const { lerRegras } = require('../assets/validators.js');
+  const porCampo = lerRegras(JSON.stringify([salvo[1]]));
+  assert.deepStrictEqual(porCampo.map((r) => [r.campo, r.mascara]), [['56148796469019', true], ['40101977451035', false]]);
+  assert.match(await page.textContent('tbody tr:nth-child(2)'), /2 campos/);
+
+  // Editar mantém os campos marcados.
+  await page.click('tbody tr:nth-child(2) [data-acao="editar"]');
+  assert.deepStrictEqual(await page.$$eval('#lista-campos input:checked', (os) => os.map((o) => o.value)), ['56148796469019', '40101977451035']);
+  await page.click('footer [data-acao="fechar"]');
+
+  // Salvar sem campo marcado mostra erro.
+  await page.click('#btn-nova');
+  await page.click('#btn-salvar-regra');
+  assert.match(await page.textContent('#erro-form'), /pelo menos um campo/);
+  await page.click('footer [data-acao="fechar"]');
 
   // Regra de pedido aceitando prefixo R.
   await page.click('#btn-nova');
   await page.fill('#busca-campo', 'pedido');
-  await page.selectOption('#campo', '33669974881435');
+  await marcar('33669974881435');
   await page.selectOption('#tipo', 'pedido');
   assert.strictEqual(await page.inputValue('[data-opcao="prefixos"]'), 'R');
   await page.fill('#teste-valor', 'R123');
@@ -106,17 +146,6 @@ async function abrir(browser, antes) {
   assert.match(await page.textContent('#teste-resultado'), /Bloqueado/);
   await page.click('#btn-salvar-regra');
   await page.waitForSelector('#editor', { state: 'hidden' });
-
-  // Aviso ao escolher campo Numérico para CEP.
-  await page.click('#btn-nova');
-  await page.selectOption('#campo', '40101977451035');
-  await page.selectOption('#tipo', 'cep');
-  assert.match(await page.textContent('#aviso-campo'), /zeros à esquerda/);
-  // Campo Numérico não recebe máscara, mesmo se marcada.
-  await page.check('[data-opcao="mascara"]');
-  await page.fill('#teste-valor', '01310-100');
-  assert.match(await page.textContent('#teste-resultado'), /"01310100"/);
-  await page.click("footer [data-acao=\"fechar\"]");
 
   // Desativa a primeira regra.
   await page.click('tbody tr:first-child .toggle span');
@@ -129,9 +158,8 @@ async function abrir(browser, antes) {
   await page.waitForSelector('.toast.erro');
   assert.match(await page.textContent('.toast'), /Outra pessoa alterou/);
 
-  // As regras salvas pela tela são lidas pelo app do ticket.
-  const { lerRegras } = require('../assets/validators.js');
-  assert.strictEqual(lerRegras(JSON.stringify(salvo)).length, 1);
+  // As regras salvas pela tela são lidas pelo app do ticket (uma por campo).
+  assert.strictEqual(lerRegras(JSON.stringify(salvo)).length, 3);
 
   await browser.close();
   console.log('OK - tela de admin passou em todos os cenários');
