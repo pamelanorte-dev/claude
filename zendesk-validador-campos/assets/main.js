@@ -18,6 +18,7 @@
   var valoresIniciais = {}; // campo -> valor quando o ticket foi aberto/salvo
   var ultimoAviso = {}; // campo -> último valor que gerou aviso (evita repetir toast)
   var timers = {};
+  var contexto = null; // { grupos, funcoes } do agente logado; null = desconhecido (aplica todas)
 
   // ------------------------------------------------------------ util
 
@@ -39,7 +40,7 @@
 
   // Lê valor, visibilidade, formulário e status de uma só vez.
   function lerTicket() {
-    var paths = ['ticket.form.id', 'ticket.status'];
+    var paths = ['ticket.form.id', 'ticket.status', 'ticket.assignee.group'];
     regras.forEach(function (r) {
       paths.push(pathValor(r.campo), pathVisivel(r.campo));
     });
@@ -53,7 +54,9 @@
           valor: normalizarValor(res[pathValor(r.campo)])
         };
       });
+      var grupo = res['ticket.assignee.group'];
       return {
+        grupoTicket: grupo && grupo.id ? String(grupo.id) : '',
         formulario: res['ticket.form.id'] ? String(res['ticket.form.id']) : '',
         status: res['ticket.status'] || '',
         campos: campos
@@ -67,6 +70,8 @@
     if (r.formularios && r.formularios.length &&
         r.formularios.map(String).indexOf(estado.formulario) < 0) return false;
     if (r.status && r.status.length && r.status.indexOf(estado.status) < 0) return false;
+    var ctx = contexto ? { grupos: contexto.grupos, funcoes: contexto.funcoes, grupoTicket: estado.grupoTicket } : null;
+    if (!V.aplicaAoContexto(r, ctx)) return false;
     return true;
   }
 
@@ -198,6 +203,31 @@
     });
   }
 
+  // Grupos e função do agente logado (só busca se alguma regra usa essas condições).
+  function carregarContexto() {
+    var precisa = regras.some(function (r) {
+      return (r.grupos && r.grupos.length) || (r.funcoes && r.funcoes.length);
+    });
+    if (!precisa) return Promise.resolve();
+    return Promise.all([
+      client.request({ url: '/api/v2/users/me.json', type: 'GET' }),
+      client.get('currentUser.groups')
+    ]).then(function (res) {
+      var u = (res[0] && res[0].user) || {};
+      var funcoes = [];
+      if (u.role) funcoes.push(u.role);
+      if (u.custom_role_id) funcoes.push('cr:' + u.custom_role_id);
+      contexto = {
+        grupos: (res[1]['currentUser.groups'] || []).map(function (g) { return String(g.id); }),
+        funcoes: funcoes
+      };
+    }).catch(function (e) {
+      // Sem saber quem é o agente, todas as regras continuam valendo.
+      console.error('[Validador de Campos] não foi possível ler grupos/função do agente', e);
+      contexto = null;
+    });
+  }
+
   // ------------------------------------------------------------ início
 
   client.metadata().then(function (meta) {
@@ -216,10 +246,11 @@
     });
     client.on('ticket.form.id.changed', atualizar);
     client.on('ticket.status.changed', atualizar);
+    client.on('ticket.assignee.changed', atualizar);
     client.on('ticket.save', aoSalvar);
     client.on('ticket.submit.done', function () { guardarValoresIniciais().then(atualizar); });
 
-    return guardarValoresIniciais().then(atualizar);
+    return carregarContexto().then(guardarValoresIniciais).then(atualizar);
   }).catch(function (e) {
     console.error('[Validador de Campos] erro ao iniciar', e);
     erroConfig = 'Erro ao iniciar o app: ' + (e && e.message ? e.message : e);

@@ -14,7 +14,8 @@ window.__campos = {};
 window.__visiveis = {};
 window.__handlers = {};
 window.__notificacoes = [];
-window.__ticket = { form: '1', status: 'open' };
+window.__ticket = { form: '1', status: 'open', grupo: 30 };
+window.__agente = window.__agente || { user: { role: 'agent', custom_role_id: 7 }, grupos: [{ id: 10 }, { id: 20 }] };
 window.ZAFClient = { init: function () { return {
   metadata: function () { return Promise.resolve({ settings: window.__settings }); },
   on: function (ev, fn) { (window.__handlers[ev] = window.__handlers[ev] || []).push(fn); },
@@ -24,10 +25,17 @@ window.ZAFClient = { init: function () { return {
     Object.keys(obj).forEach(function (p) { window.__campos[p.split('custom_field_')[1]] = obj[p]; });
     return Promise.resolve({});
   },
+  request: function (o) {
+    if (o.url === '/api/v2/users/me.json') return Promise.resolve({ user: window.__agente.user });
+    return Promise.reject({ statusText: 'inesperado' });
+  },
   get: function (paths) {
+    if (typeof paths === 'string') paths = [paths];
     var res = { errors: {} };
     paths.forEach(function (p) {
-      if (p === 'ticket.form.id') res[p] = window.__ticket.form;
+      if (p === 'currentUser.groups') res[p] = window.__agente.grupos;
+      else if (p === 'ticket.assignee.group') res[p] = window.__ticket.grupo ? { id: window.__ticket.grupo } : null;
+      else if (p === 'ticket.form.id') res[p] = window.__ticket.form;
       else if (p === 'ticket.status') res[p] = window.__ticket.status;
       else {
         var id = p.match(/custom_field_(\\d+)/)[1];
@@ -112,6 +120,36 @@ const PAI = '33462945946907';
   await page.evaluate((id) => { window.__visiveis[id] = false; window.__campos[id] = 'abc'; }, CEP);
   r = await salvar();
   assert.ok(r.ok, 'campo escondido não deveria bloquear');
+
+  // 6) Grupos e funções: CEP inválido só bloqueia para quem a regra vale.
+  async function salvarCom(regra, agente) {
+    const pg = await browser.newPage();
+    await pg.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+    await pg.addInitScript((a) => { window.__agente = a; }, agente);
+    await pg.addInitScript(mock);
+    await pg.addInitScript(({ regras, CEP }) => {
+      window.__settings = { regras };
+      window.__visiveis[CEP] = true;
+    }, { regras: JSON.stringify([Object.assign({ campos: [Number(CEP)], tipo: 'cep' }, regra)]), CEP });
+    await pg.goto('file://' + path.join(assets, 'iframe.html'));
+    await pg.waitForFunction(() => !/Carregando/.test(document.getElementById('app').textContent));
+    const r = await pg.evaluate(async (id) => {
+      window.__campos[id] = '-';
+      try { await window.__handlers['ticket.save'][0](); return 'salvou'; } catch (e) { return 'bloqueou'; }
+    }, CEP);
+    await pg.close();
+    return r;
+  }
+  const n1 = { user: { role: 'agent', custom_role_id: 7 }, grupos: [{ id: 20 }] };
+  const supervisor = { user: { role: 'agent' }, grupos: [{ id: 10 }] };
+  assert.strictEqual(await salvarCom({}, n1), 'bloqueou', 'sem condição bloqueia todo mundo');
+  assert.strictEqual(await salvarCom({ grupos: [10], gruposModo: 'exceto' }, supervisor), 'salvou', 'grupo liberado');
+  assert.strictEqual(await salvarCom({ grupos: [10], gruposModo: 'exceto' }, n1), 'bloqueou');
+  assert.strictEqual(await salvarCom({ grupos: [20] }, supervisor), 'salvou', 'regra só para outro grupo');
+  assert.strictEqual(await salvarCom({ funcoes: ['cr:7'], funcoesModo: 'exceto' }, n1), 'salvou', 'função liberada');
+  assert.strictEqual(await salvarCom({ funcoes: ['admin'] }, n1), 'salvou', 'regra só para admins');
+  assert.strictEqual(await salvarCom({ grupos: [30], grupoBase: 'ticket' }, n1), 'bloqueou', 'grupo do ticket');
+  assert.strictEqual(await salvarCom({ grupos: [30], grupoBase: 'ticket', gruposModo: 'exceto' }, n1), 'salvou');
 
   // 5) Configuração quebrada não trava o agente.
   const p2 = await browser.newPage();

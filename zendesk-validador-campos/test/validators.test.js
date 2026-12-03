@@ -1,7 +1,7 @@
 // Rode com: node --test test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { validar, lerRegras } = require('../assets/validators.js');
+const { validar, lerRegras, aplicaAoContexto, mensagemPadrao } = require('../assets/validators.js');
 
 function passa(tipo, valor, esperado, extra) {
   const r = validar(valor, Object.assign({ tipo }, extra));
@@ -167,4 +167,33 @@ test('formato antigo (campo único) continua aceito', () => {
 test('regras de exemplo são válidas', () => {
   const regras = lerRegras(require('fs').readFileSync(require('path').join(__dirname, '..', 'regras-exemplo.json'), 'utf8'));
   assert.ok(regras.length > 10);
+});
+
+test('condições por grupo e função', () => {
+  const agente = { grupos: ['10', '20'], funcoes: ['agent', 'cr:7'], grupoTicket: '30' };
+  assert.ok(aplicaAoContexto({}, agente), 'sem condição vale para todos');
+  assert.ok(aplicaAoContexto({ grupos: [20] }, agente));
+  assert.ok(!aplicaAoContexto({ grupos: [99] }, agente));
+  assert.ok(!aplicaAoContexto({ grupos: [10], gruposModo: 'exceto' }, agente), 'grupo liberado');
+  assert.ok(aplicaAoContexto({ grupos: [99], gruposModo: 'exceto' }, agente));
+  assert.ok(aplicaAoContexto({ grupos: [30], grupoBase: 'ticket' }, agente), 'grupo do ticket');
+  assert.ok(!aplicaAoContexto({ grupos: [10], grupoBase: 'ticket' }, agente));
+  assert.ok(!aplicaAoContexto({ grupos: [30], grupoBase: 'ticket' }, { grupos: [], funcoes: [] }), 'ticket sem grupo');
+  assert.ok(aplicaAoContexto({ funcoes: ['cr:7'] }, agente));
+  assert.ok(!aplicaAoContexto({ funcoes: ['admin'] }, agente));
+  assert.ok(!aplicaAoContexto({ funcoes: ['cr:7'], funcoesModo: 'exceto' }, agente), 'função liberada');
+  // Grupo E função precisam bater.
+  assert.ok(!aplicaAoContexto({ grupos: [10], funcoes: ['admin'] }, agente));
+  // Sem saber quem é o agente, a regra vale (não libera ninguém por engano).
+  assert.ok(aplicaAoContexto({ grupos: [99] }, null));
+  // Condições passam para cada campo da regra.
+  const r = lerRegras(JSON.stringify([{ campos: [1, 2], tipo: 'cep', grupos: [10], gruposModo: 'exceto' }]));
+  assert.deepStrictEqual(r[1].grupos, [10]);
+  assert.strictEqual(r[1].gruposModo, 'exceto');
+});
+
+test('mensagem padrão por tipo', () => {
+  assert.match(mensagemPadrao('cep'), /CEP/);
+  assert.match(mensagemPadrao('pedido'), /pedido/);
+  assert.strictEqual(mensagemPadrao('xpto'), '');
 });

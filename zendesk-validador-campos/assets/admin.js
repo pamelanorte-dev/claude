@@ -16,23 +16,40 @@
   ];
   var TIPOS_DE_CAMPO = ['text', 'textarea', 'integer', 'decimal', 'regexp'];
   var NOMES_TIPO_CAMPO = { text: 'Texto', textarea: 'Multilinha', integer: 'Numérico', decimal: 'Decimal', regexp: 'Regex' };
+  var FUNCOES_PADRAO = [{ id: 'admin', nome: 'Administrador' }, { id: 'agent', nome: 'Agente' }];
+
+  var ICONES = {
+    busca: '<path d="M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm10 2-4.3-4.3"/>',
+    form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    grupo: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.2M21 20c0-2.6-1.6-4.8-3.9-5.6"/>',
+    funcao: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/>',
+    status: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    msg: '<path d="M4 5h16v11H8l-4 4z"/>',
+    regra: '<rect x="3" y="4" width="18" height="7" rx="1.5"/><path d="M8 17.5l2.6 2.5L16.5 14"/>'
+  };
+  function icone(nome, tam) {
+    tam = tam || 13;
+    return '<svg viewBox="0 0 24 24" width="' + tam + '" height="' + tam + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[nome] + '</svg>';
+  }
 
   var estado = {
     installationId: null,
     configuracoes: {},
     regrasSalvas: '[]', // texto como está no Zendesk (para detectar edição simultânea)
     regras: [],
-    campos: [], // campos de ticket ativos
-    camposPorId: {},
-    formularios: [],
-    formsPorId: {},
+    campos: [], camposPorId: {},
+    formularios: [], formsPorId: {},
+    grupos: [], gruposPorId: {},
+    funcoes: FUNCOES_PADRAO.slice(), funcoesPorId: {},
     busca: '',
-    editando: null // índice da regra em edição, ou -1 para nova
+    editando: null, // índice da regra em edição, ou -1 para nova
+    tipoAnterior: null
   };
 
   // ------------------------------------------------------------ util
 
   function $(id) { return document.getElementById(id); }
+  function todos(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
 
   function esc(s) {
     return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -72,12 +89,19 @@
     return (e && (e.statusText || e.message)) || String(e);
   }
 
+  function porNome(a, b) { return (a.nome || a.name || a.title).localeCompare(b.nome || b.name || b.title, 'pt-BR'); }
+  function valorRadio(nome) { var el = document.querySelector('input[name="' + nome + '"]:checked'); return el ? el.value : ''; }
+  function marcarRadio(nome, valor) {
+    todos('input[name="' + nome + '"]').forEach(function (el) { el.checked = el.value === valor; });
+  }
+
   // ------------------------------------------------------------ carga
 
   function iniciar() {
     return client.get('currentUser').then(function (r) {
       if (!r.currentUser || r.currentUser.role !== 'admin') {
-        $('conteudo').innerHTML = '<p class="vazio">Apenas administradores podem editar as regras do Validador de Campos.</p>';
+        $('conteudo').innerHTML = '<div class="cartao vazio"><div class="icone-grande">' + icone('funcao', 26) + '</div>' +
+          '<h3>Acesso restrito</h3><p>Apenas administradores podem editar as regras do Validador de Campos.</p></div>';
         return;
       }
       return client.metadata().then(function (meta) {
@@ -85,26 +109,33 @@
         return Promise.all([
           carregarInstalacao(),
           buscarTodos('/api/v2/ticket_fields.json', 'ticket_fields'),
-          buscarTodos('/api/v2/ticket_forms.json?active=true', 'ticket_forms')
+          buscarTodos('/api/v2/ticket_forms.json?active=true', 'ticket_forms'),
+          buscarTodos('/api/v2/groups.json', 'groups').catch(function () { return []; }),
+          // Funções personalizadas só existem em alguns planos; sem elas, ficam Administrador e Agente.
+          buscarTodos('/api/v2/custom_roles.json', 'custom_roles').catch(function () { return []; })
         ]);
       }).then(function (res) {
-        estado.campos = res[1]
-          .filter(function (c) { return c.active && TIPOS_DE_CAMPO.indexOf(c.type) >= 0; })
-          .sort(function (a, b) { return a.title.localeCompare(b.title, 'pt-BR'); });
+        estado.campos = res[1].filter(function (c) { return c.active && TIPOS_DE_CAMPO.indexOf(c.type) >= 0; }).sort(porNome);
         res[1].forEach(function (c) { estado.camposPorId[String(c.id)] = c; });
-        estado.formularios = res[2].sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR'); });
+        estado.formularios = res[2].sort(porNome);
         estado.formularios.forEach(function (f) { estado.formsPorId[String(f.id)] = f; });
+        estado.grupos = res[3].filter(function (g) { return !g.deleted; }).sort(porNome);
+        estado.grupos.forEach(function (g) { estado.gruposPorId[String(g.id)] = g; });
+        estado.funcoes = FUNCOES_PADRAO.concat(res[4].map(function (cr) { return { id: 'cr:' + cr.id, nome: cr.name }; }).sort(porNome));
+        estado.funcoes.forEach(function (f) { estado.funcoesPorId[f.id] = f; });
         render();
       });
     }).catch(function (e) {
-      $('conteudo').innerHTML = '<p class="vazio">Não foi possível carregar: ' + esc(mensagemErroApi(e)) + '</p>';
+      $('conteudo').innerHTML = '<div class="cartao vazio"><h3>Não foi possível carregar</h3><p>' + esc(mensagemErroApi(e)) + '</p></div>';
     });
   }
+
+  function lerSettings(d) { return (d.settings) || (d.installation && d.installation.settings) || {}; }
 
   function carregarInstalacao() {
     return client.request({ url: '/api/v2/apps/installations/' + estado.installationId + '.json', type: 'GET' })
       .then(function (d) {
-        var s = (d.settings) || (d.installation && d.installation.settings) || {};
+        var s = lerSettings(d);
         estado.configuracoes = s;
         estado.regrasSalvas = s.regras || '[]';
         try {
@@ -121,17 +152,12 @@
     var url = '/api/v2/apps/installations/' + estado.installationId + '.json';
     var texto = JSON.stringify(novasRegras.map(limparRegra), null, 1);
     return client.request({ url: url, type: 'GET' }).then(function (d) {
-      var atual = ((d.settings) || (d.installation && d.installation.settings) || {}).regras || '[]';
+      var atual = lerSettings(d).regras || '[]';
       if (atual !== estado.regrasSalvas) {
         throw new Error('Outra pessoa alterou as regras enquanto você editava. Recarregue a página e tente de novo.');
       }
       var settings = Object.assign({}, novasOpcoes || {}, { regras: texto });
-      return client.request({
-        url: url,
-        type: 'PUT',
-        contentType: 'application/json',
-        data: JSON.stringify({ settings: settings })
-      });
+      return client.request({ url: url, type: 'PUT', contentType: 'application/json', data: JSON.stringify({ settings: settings }) });
     }).then(function () {
       estado.regrasSalvas = texto;
       estado.regras = novasRegras;
@@ -146,97 +172,133 @@
       var v = r[k];
       if (v === '' || v === undefined || v === null) return;
       if (Array.isArray(v) && !v.length) return;
+      if (v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) return;
       limpa[k] = v;
     });
     limpa.campos = (limpa.campos || []).map(Number);
     if (limpa.camposNumericos) limpa.camposNumericos = limpa.camposNumericos.map(Number);
+    if (limpa.grupos) limpa.grupos = limpa.grupos.map(Number);
+    else { delete limpa.gruposModo; delete limpa.grupoBase; }
+    if (!limpa.funcoes) delete limpa.funcoesModo;
+    if (limpa.gruposModo === 'somente') delete limpa.gruposModo;
+    if (limpa.funcoesModo === 'somente') delete limpa.funcoesModo;
+    if (limpa.grupoBase === 'agente') delete limpa.grupoBase;
     return limpa;
   }
 
-  // ------------------------------------------------------------ lista
+  // ------------------------------------------------------------ lista de regras
 
   function nomeDoCampo(r, id) {
     var c = estado.camposPorId[String(id)];
     return c ? c.title : ((r.nomes && r.nomes[String(id)]) || 'Campo ' + id);
   }
+  function nomeDoGrupo(id) { var g = estado.gruposPorId[String(id)]; return g ? g.name : 'Grupo ' + id; }
+  function nomeDaFuncao(id) { var f = estado.funcoesPorId[String(id)]; return f ? f.nome : String(id); }
+  function nomeDoForm(id) { var f = estado.formsPorId[String(id)]; return f ? f.name : 'Formulário ' + id; }
 
-  function descreverOnde(r) {
-    var partes = [];
-    if (r.formularios && r.formularios.length) {
-      r.formularios.forEach(function (id) {
-        var f = estado.formsPorId[String(id)];
-        partes.push('<span class="tag">' + esc(f ? f.name : 'Formulário ' + id + ' (inativo?)') + '</span>');
-      });
-    } else {
-      partes.push('<span class="tag">Todos os formulários</span>');
+  function resumirNomes(nomes, max) {
+    return nomes.length <= max ? nomes.join(', ') : nomes.slice(0, max).join(', ') + ' +' + (nomes.length - max);
+  }
+
+  function condicoesDaRegra(r) {
+    var c = [];
+    c.push('<span class="cond">' + icone('form') + (r.formularios && r.formularios.length
+      ? '<b>' + esc(resumirNomes(r.formularios.map(nomeDoForm), 2)) + '</b>'
+      : 'Todos os formulários') + '</span>');
+    if (r.grupos && r.grupos.length) {
+      var exG = r.gruposModo === 'exceto';
+      c.push('<span class="cond' + (exG ? ' exceto' : '') + '">' + icone('grupo') +
+        (exG ? 'Exceto ' : 'Só ') + (r.grupoBase === 'ticket' ? 'tickets do grupo ' : 'grupo ') +
+        '<b>' + esc(resumirNomes(r.grupos.map(nomeDoGrupo), 2)) + '</b></span>');
+    }
+    if (r.funcoes && r.funcoes.length) {
+      var exF = r.funcoesModo === 'exceto';
+      c.push('<span class="cond' + (exF ? ' exceto' : '') + '">' + icone('funcao') +
+        (exF ? 'Exceto ' : 'Só ') + '<b>' + esc(resumirNomes(r.funcoes.map(nomeDaFuncao), 2)) + '</b></span>');
     }
     if (r.status && r.status.length) {
-      var nomes = r.status.map(function (s) {
-        var st = STATUS.filter(function (x) { return x[0] === s; })[0];
-        return st ? st[1] : s;
-      });
-      partes.push('<div class="dica">Ao salvar como: ' + esc(nomes.join(', ')) + '</div>');
+      var nomes = r.status.map(function (s) { var st = STATUS.filter(function (x) { return x[0] === s; })[0]; return st ? st[1] : s; });
+      c.push('<span class="cond">' + icone('status') + 'Ao salvar como <b>' + esc(nomes.join(', ')) + '</b></span>');
     }
-    return partes.join('');
+    if (r.mensagem) c.push('<span class="cond">' + icone('msg') + '"' + esc(r.mensagem) + '"</span>');
+    return c.join('');
   }
 
   function render() {
     var termo = estado.busca.trim().toLowerCase();
-    var linhas = estado.regras.map(function (r, i) {
+    var ativas = estado.regras.filter(function (r) { return r.ativo !== false; });
+    var camposProtegidos = {};
+    ativas.forEach(function (r) { r.campos.forEach(function (id) { camposProtegidos[id] = true; }); });
+
+    var itens = estado.regras.map(function (r, i) {
       var nomes = r.campos.map(function (id) { return nomeDoCampo(r, id); });
-      var faltando = r.campos.filter(function (id) { return !estado.camposPorId[String(id)]; }).length;
       var desc = V.descricoes[r.tipo] || { nome: r.tipo };
-      if (termo && (nomes.join(' ') + ' ' + r.campos.join(' ') + ' ' + desc.nome).toLowerCase().indexOf(termo) < 0) return '';
-      var alertas = '';
-      if (faltando) alertas += '<span class="tag alerta">' + faltando + ' campo(s) não encontrado(s) ou inativo(s)</span>';
-      var varios = r.campos.length > 1;
-      var listaNomes = nomes.slice(0, 4).map(function (n, k) {
-        return '<div>' + esc(n) + (varios ? ' <span class="id">' + esc(r.campos[k]) + '</span>' : '') + '</div>';
-      }).join('') +
-        (nomes.length > 4 ? '<div class="dica">+ ' + (nomes.length - 4) + ' campo(s)</div>' : '');
-      var ids = r.campos.length === 1
-        ? esc(r.campos[0]) + (estado.camposPorId[String(r.campos[0])] ? ' · ' + esc(NOMES_TIPO_CAMPO[estado.camposPorId[String(r.campos[0])].type] || '') : '')
-        : r.campos.length + ' campos';
+      var textoBusca = nomes.join(' ') + ' ' + r.campos.join(' ') + ' ' + desc.nome + ' ' + (r.mensagem || '');
+      if (termo && textoBusca.toLowerCase().indexOf(termo) < 0) return '';
+      var faltando = r.campos.filter(function (id) { return !estado.camposPorId[String(id)]; });
       var extras = [];
       if (r.obrigatorio) extras.push('obrigatório');
       if (r.mascara) extras.push('com máscara');
-      if (r.prefixos && r.prefixos.length) extras.push('prefixo ' + r.prefixos.join('/'));
+      if (r.prefixos && r.prefixos.length) extras.push('aceita ' + r.prefixos.join('/') + ' no início');
+      if (r.minDigitos || r.maxDigitos) extras.push(r.minDigitos === r.maxDigitos ? r.minDigitos + ' dígitos' : (r.minDigitos || 0) + '–' + (r.maxDigitos || '∞') + ' dígitos');
       if (r.bloquearEnchimento === false) extras.push('aceita "-"');
-      return '<tr class="' + (r.ativo === false ? 'inativa' : '') + '">' +
-        '<td><label class="toggle" title="Ativar/desativar"><input type="checkbox" data-acao="ativar" data-i="' + i + '"' +
-          (r.ativo === false ? '' : ' checked') + '><span></span></label></td>' +
-        '<td>' + listaNomes + '<div class="id">' + ids + '</div>' + alertas + '</td>' +
-        '<td><span class="tag azul">' + esc(desc.nome) + '</span>' +
-          (extras.length ? '<div class="dica">' + esc(extras.join(' · ')) + '</div>' : '') + '</td>' +
-        '<td>' + descreverOnde(r) + '</td>' +
-        '<td class="acoes"><button class="btn link" data-acao="editar" data-i="' + i + '">Editar</button>' +
+      var chipsCampos = r.campos.slice(0, 8).map(function (id, k) {
+        var alerta = faltando.indexOf(id) >= 0;
+        return '<span class="chip' + (alerta ? ' alerta' : '') + '" title="' + (alerta ? 'Campo não encontrado ou inativo' : '') + '">' +
+          esc(nomes[k]) + ' <span class="id">' + esc(id) + '</span></span>';
+      }).join('') + (r.campos.length > 8 ? '<span class="chip">+ ' + (r.campos.length - 8) + ' campos</span>' : '');
+
+      return '<div class="regra' + (r.ativo === false ? ' inativa' : '') + '">' +
+        '<label class="toggle" title="' + (r.ativo === false ? 'Ativar' : 'Desativar') + ' regra"><input type="checkbox" data-acao="ativar" data-i="' + i + '"' +
+          (r.ativo === false ? '' : ' checked') + '><span></span></label>' +
+        '<div class="regra-corpo">' +
+          '<div class="regra-topo"><span class="pill t-' + esc(r.tipo) + '">' + esc(desc.nome) + '</span>' +
+            (r.campos.length > 1 ? '<span class="extras">' + r.campos.length + ' campos</span>' : '') +
+            (extras.length ? '<span class="extras">· ' + esc(extras.join(' · ')) + '</span>' : '') +
+            (r.ativo === false ? '<span class="extras">· desativada</span>' : '') + '</div>' +
+          '<div class="regra-campos">' + chipsCampos + '</div>' +
+          '<div class="regra-cond">' + condicoesDaRegra(r) + '</div>' +
+        '</div>' +
+        '<div class="regra-acoes">' +
+          '<button class="btn link" data-acao="editar" data-i="' + i + '">Editar</button>' +
           '<button class="btn link" data-acao="duplicar" data-i="' + i + '">Duplicar</button>' +
-          '<button class="btn link perigo" data-acao="excluir" data-i="' + i + '">Excluir</button></td>' +
-      '</tr>';
+          '<button class="btn link perigo" data-acao="excluir" data-i="' + i + '">Excluir</button>' +
+        '</div>' +
+      '</div>';
     }).join('');
 
-    var ativas = estado.regras.filter(function (r) { return r.ativo !== false; }).length;
-    var tabela = estado.regras.length
-      ? '<table><thead><tr><th style="width:48px">Ativa</th><th>Campo</th><th>Validação</th><th>Onde</th><th></th></tr></thead><tbody>' +
-          (linhas || '<tr><td colspan="5" class="vazio">Nenhuma regra encontrada para "' + esc(estado.busca) + '".</td></tr>') +
-        '</tbody></table>'
-      : '<p class="vazio">Nenhuma regra ainda. Clique em <b>+ Nova regra</b> para começar.</p>';
+    var lista;
+    if (!estado.regras.length) {
+      lista = '<div class="cartao vazio"><div class="icone-grande">' + icone('regra', 28) + '</div>' +
+        '<h3>Nenhuma regra ainda</h3><p>Crie a primeira regra para começar a validar os campos dos tickets.</p>' +
+        '<button class="btn primario" data-acao="nova">+ Nova regra</button></div>';
+    } else if (!itens) {
+      lista = '<div class="cartao vazio"><p>Nenhuma regra encontrada para "' + esc(estado.busca) + '".</p></div>';
+    } else {
+      lista = '<div class="cartao regras">' + itens + '</div>';
+    }
 
     var somente = estado.configuracoes.somente_alterados !== false && estado.configuracoes.somente_alterados !== 'false';
     var avisar = estado.configuracoes.avisar_ao_digitar !== false && estado.configuracoes.avisar_ao_digitar !== 'false';
 
     $('conteudo').innerHTML =
-      '<div class="barra"><button id="btn-nova" class="btn primario" data-acao="nova">+ Nova regra</button>' +
-      '<input type="search" id="busca" placeholder="Buscar regra por campo, ID ou tipo…" value="' + esc(estado.busca) + '">' +
-      '<span class="dica">' + ativas + ' ativa(s) de ' + estado.regras.length + '</span></div>' +
-      tabela +
-      '<section class="config-geral"><h3>Configurações gerais</h3>' +
-        '<label class="check"><input type="checkbox" id="opt-somente"' + (somente ? ' checked' : '') + '> ' +
+      '<div class="resumo">' +
+        '<div class="cartao ok"><div class="valor">' + ativas.length + '</div><div class="legenda">regras ativas</div></div>' +
+        '<div class="cartao info"><div class="valor">' + Object.keys(camposProtegidos).length + '</div><div class="legenda">campos validados</div></div>' +
+        '<div class="cartao neutro"><div class="valor">' + (estado.regras.length - ativas.length) + '</div><div class="legenda">regras desativadas</div></div>' +
+      '</div>' +
+      '<div class="ferramentas">' +
+        '<button id="btn-nova" class="btn primario" data-acao="nova">+ Nova regra</button>' +
+        '<div class="busca">' + icone('busca', 15) + '<input type="search" id="busca" placeholder="Buscar por campo, ID, tipo ou mensagem…" value="' + esc(estado.busca) + '"></div>' +
+      '</div>' +
+      lista +
+      '<section class="cartao secao"><h3>Configurações gerais</h3><div class="interruptores">' +
+        '<label class="interruptor"><input type="checkbox" id="opt-somente"' + (somente ? ' checked' : '') + '><span class="trilho"></span>' +
           'Valores antigos fora do padrão (ex.: vindos de integração) só bloqueiam se o agente alterar o campo</label>' +
-        '<label class="check"><input type="checkbox" id="opt-avisar"' + (avisar ? ' checked' : '') + '> ' +
+        '<label class="interruptor"><input type="checkbox" id="opt-avisar"' + (avisar ? ' checked' : '') + '><span class="trilho"></span>' +
           'Avisar o agente enquanto ele digita (além de bloquear ao salvar)</label>' +
-      '</section>' +
-      '<details class="bloco"><summary>Importar / exportar regras (JSON)</summary>' +
+      '</div></section>' +
+      '<details class="cartao secao"><summary>Importar / exportar regras (JSON)</summary>' +
         '<p class="dica">Use para copiar regras entre ambientes (ex.: sandbox → produção) ou fazer backup.</p>' +
         '<textarea id="json-regras" spellcheck="false">' + esc(JSON.stringify(estado.regras.map(limparRegra), null, 2)) + '</textarea>' +
         '<button class="btn" data-acao="importar">Substituir regras por este JSON</button>' +
@@ -265,12 +327,12 @@
     if (!alvo) return;
     var acao = alvo.getAttribute('data-acao');
     var i = Number(alvo.getAttribute('data-i'));
-    if (acao === 'editar') abrirEditor(i);
+    if (acao === 'nova') abrirEditor(-1);
+    else if (acao === 'editar') abrirEditor(i);
     else if (acao === 'duplicar') abrirEditor(-1, Object.assign({}, estado.regras[i], { campos: [], nomes: {} }));
     else if (acao === 'excluir') excluir(i);
     else if (acao === 'fechar') fecharEditor();
     else if (acao === 'importar') importar();
-    else if (alvo.id === 'btn-nova') abrirEditor(-1);
   });
 
   document.addEventListener('change', function (ev) {
@@ -286,7 +348,8 @@
   function excluir(i) {
     var r = estado.regras[i];
     var nomes = r.campos.map(function (id) { return nomeDoCampo(r, id); });
-    if (!window.confirm('Excluir a regra de ' + (nomes.length > 1 ? nomes.length + ' campos (' + nomes.join(', ') + ')' : 'o campo "' + nomes[0] + '"') + '?\n\nIsso só remove a validação. O campo e os valores dos tickets não são alterados.')) return;
+    var alvo = nomes.length > 1 ? nomes.length + ' campos (' + nomes.join(', ') + ')' : 'o campo "' + nomes[0] + '"';
+    if (!window.confirm('Excluir a regra de ' + alvo + '?\n\nIsso só remove a validação. O campo e os valores dos tickets não são alterados.')) return;
     var novas = estado.regras.slice();
     novas.splice(i, 1);
     salvarNoZendesk(novas)
@@ -295,10 +358,9 @@
   }
 
   function importar() {
-    var texto = $('json-regras').value;
     var regras;
     try {
-      regras = V.lerRegras(texto, { incluirInativas: true, agrupadas: true });
+      regras = V.lerRegras($('json-regras').value, { incluirInativas: true, agrupadas: true });
     } catch (e) {
       return toast(e.message, true);
     }
@@ -308,14 +370,122 @@
       .catch(function (e) { toast('Erro ao importar: ' + mensagemErroApi(e), true); });
   }
 
-  // ------------------------------------------------------------ editor
+  // ------------------------------------------------------------ editor: listas com caixas de seleção
+
+  // Marcados ficam sempre no topo; abaixo, os que batem com a busca.
+  function renderLista(idLista, itens, selecionados, termo, filtro) {
+    var marcados = selecionados.map(function (id) {
+      return itens.filter(function (x) { return String(x.id) === id; })[0] || { id: id, nome: id + ' (não encontrado)', extra: '' };
+    });
+    var outros = itens.filter(function (x) {
+      var id = String(x.id);
+      if (selecionados.indexOf(id) >= 0) return false;
+      if (filtro && !filtro(x)) return false;
+      return !termo || (x.nome + ' ' + id).toLowerCase().indexOf(termo) >= 0;
+    });
+    function linha(x, marcado) {
+      return '<label><input type="checkbox" value="' + esc(x.id) + '"' + (marcado ? ' checked' : '') + '> <span>' + esc(x.nome) + '</span>' +
+        (x.extra ? '<span class="id">' + esc(x.extra) + '</span>' : '') + '</label>';
+    }
+    $(idLista).innerHTML =
+      marcados.map(function (x) { return linha(x, true); }).join('') +
+      (marcados.length && outros.length ? '<hr>' : '') +
+      outros.map(function (x) { return linha(x, false); }).join('') ||
+      '<p class="nada">Nada encontrado.</p>';
+  }
+
+  function selecionados(idLista) {
+    return todos('#' + idLista + ' input:checked').map(function (c) { return c.value; });
+  }
+
+  var ITENS = {
+    forms: function () { return estado.formularios.map(function (f) { return { id: String(f.id), nome: f.name }; }); },
+    campos: function () {
+      return estado.campos.map(function (c) { return { id: String(c.id), nome: c.title, extra: (NOMES_TIPO_CAMPO[c.type] || c.type) + ' · ' + c.id }; });
+    },
+    grupos: function () { return estado.grupos.map(function (g) { return { id: String(g.id), nome: g.name }; }); },
+    funcoes: function () { return estado.funcoes.map(function (f) { return { id: f.id, nome: f.nome }; }); }
+  };
+
+  function renderForms(sel) {
+    renderLista('lista-forms', ITENS.forms(), sel, $('busca-form').value.trim().toLowerCase());
+    contadorForms();
+  }
+  function contadorForms() {
+    var n = selecionados('lista-forms').length;
+    $('forms-selecionados').textContent = n ? n + ' formulário(s) selecionado(s). Só aparecem os campos que estão neles.' : 'Vale para todos os formulários.';
+  }
+
+  function renderCampos(sel) {
+    var forms = selecionados('lista-forms');
+    var permitidos = null;
+    if (forms.length) {
+      permitidos = {};
+      forms.forEach(function (id) {
+        var f = estado.formsPorId[id];
+        (f && f.ticket_field_ids || []).forEach(function (cid) { permitidos[String(cid)] = true; });
+      });
+    }
+    renderLista('lista-campos', ITENS.campos(), sel, $('busca-campo').value.trim().toLowerCase(),
+      permitidos ? function (x) { return permitidos[x.id]; } : null);
+    avisoCampo();
+  }
+
+  function renderGrupos(sel) {
+    renderLista('lista-grupos', ITENS.grupos(), sel, $('busca-grupo').value.trim().toLowerCase());
+    contadorQuem();
+  }
+  function renderFuncoes(sel) {
+    renderLista('lista-funcoes', ITENS.funcoes(), sel, '');
+    contadorQuem();
+  }
+
+  function contadorQuem() {
+    var g = selecionados('lista-grupos').length;
+    var f = selecionados('lista-funcoes').length;
+    var base = valorRadio('grupoBase') === 'ticket' ? 'do ticket' : 'do agente';
+    $('grupos-selecionados').textContent = !g ? 'Todos os grupos.'
+      : valorRadio('gruposModo') === 'exceto'
+        ? 'A regra NÃO vale quando o grupo ' + base + ' for um dos ' + g + ' marcado(s).'
+        : 'A regra só vale quando o grupo ' + base + ' for um dos ' + g + ' marcado(s).';
+    $('funcoes-selecionadas').textContent = !f ? 'Todas as funções.'
+      : valorRadio('funcoesModo') === 'exceto'
+        ? 'Agentes com as ' + f + ' função(ões) marcada(s) ficam livres desta regra.'
+        : 'A regra só vale para agentes com as ' + f + ' função(ões) marcada(s).';
+  }
+
+  function avisoCampo() {
+    var sel = selecionados('lista-campos');
+    var tipo = $('tipo').value;
+    $('campos-selecionados').textContent = sel.length ? sel.length + ' campo(s) selecionado(s).' : 'Nenhum campo selecionado.';
+    var avisos = [];
+    var titulo = function (id) { var c = estado.camposPorId[id]; return c ? c.title : id; };
+    var numericos = sel.filter(function (id) { var c = estado.camposPorId[id]; return c && c.type === 'integer'; });
+    var decimais = sel.filter(function (id) { var c = estado.camposPorId[id]; return c && c.type === 'decimal'; });
+    if (numericos.length && ['cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido'].indexOf(tipo) >= 0) {
+      avisos.push('Atenção: ' + numericos.map(titulo).join(', ') + ' é do tipo Numérico no Zendesk, que remove zeros à esquerda (CEP 01310-100 vira 1310100) e não aceita máscara (o valor será gravado só com números). Prefira campos de Texto.');
+    }
+    if (decimais.length && tipo === 'moeda') {
+      avisos.push('Campos Decimais já recusam letras no Zendesk. A regra ainda é útil para mínimo/máximo e para barrar valores negativos.');
+    }
+    var repetidos = sel.filter(function (id) {
+      return estado.regras.some(function (r, i) {
+        return i !== estado.editando && r.ativo !== false && r.campos.map(String).indexOf(id) >= 0;
+      });
+    });
+    if (repetidos.length) avisos.push('Já existe outra regra ativa para ' + repetidos.map(titulo).join(', ') + '; as duas serão aplicadas.');
+    $('aviso-campo').textContent = avisos.join(' ');
+    $('aviso-campo').hidden = !avisos.length;
+  }
+
+  // ------------------------------------------------------------ editor: tipo e opções
 
   var CAMPOS_OPCAO = {
     mascara: { tipo: 'check', rotulo: 'Gravar com máscara (ex.: 01310-100) em vez de só números' },
     permitirNegativo: { tipo: 'check', rotulo: 'Aceitar valores negativos' },
     minimo: { tipo: 'number', rotulo: 'Valor mínimo' },
     maximo: { tipo: 'number', rotulo: 'Valor máximo' },
-    prefixos: { tipo: 'lista', rotulo: 'Letras aceitas no início', dica: 'Separe por vírgula. Ex.: R  (deixe vazio para só números)' },
+    prefixos: { tipo: 'lista', rotulo: 'Letras aceitas no início', dica: 'Separe por vírgula. Ex.: R  (vazio = só números)' },
     minDigitos: { tipo: 'number', rotulo: 'Mínimo de dígitos' },
     maxDigitos: { tipo: 'number', rotulo: 'Máximo de dígitos' },
     minCaracteres: { tipo: 'number', rotulo: 'Mínimo de caracteres' },
@@ -334,124 +504,67 @@
     var tipo = $('tipo').value;
     var desc = V.descricoes[tipo] || { opcoes: [] };
     $('exemplo-tipo').textContent = 'Exemplo válido: ' + desc.exemplo;
-    var checks = '', numeros = '';
+    var checks = '', campos = '';
     desc.opcoes.forEach(function (k) {
       var o = CAMPOS_OPCAO[k];
       var v = regra[k];
       if (k === 'prefixos' && v === undefined) v = ['R'];
       if (o.tipo === 'check') {
-        checks += '<label class="check"><input type="checkbox" data-opcao="' + k + '"' + (v ? ' checked' : '') + '> ' + esc(o.rotulo) + '</label>';
+        checks += '<label class="interruptor"><input type="checkbox" data-opcao="' + k + '"' + (v ? ' checked' : '') + '><span class="trilho"></span> ' + esc(o.rotulo) + '</label>';
       } else {
         var valor = Array.isArray(v) ? v.join(', ') : (v === undefined ? '' : v);
-        numeros += '<div><label class="rotulo">' + esc(o.rotulo) + '</label>' +
+        campos += '<div><label class="rotulo">' + esc(o.rotulo) + '</label>' +
           '<input type="' + (o.tipo === 'number' ? 'number' : 'text') + '" data-opcao="' + k + '" data-tipo="' + o.tipo + '" value="' + esc(valor) + '">' +
           (o.dica ? '<p class="dica">' + esc(o.dica) + '</p>' : '') + '</div>';
       }
     });
-    $('opcoes-tipo').innerHTML = (numeros ? '<div class="grade">' + numeros + '</div>' : '') + checks;
+    $('opcoes-tipo').innerHTML = (campos ? '<div class="grade">' + campos + '</div>' : '') + checks;
+    atualizarPlaceholderMensagem();
   }
 
-  function formsSelecionados() {
-    return Array.prototype.map.call(document.querySelectorAll('#lista-forms input:checked'), function (c) { return c.value; });
+  function atualizarPlaceholderMensagem() {
+    var padrao = V.mensagemPadrao($('tipo').value);
+    $('mensagem').placeholder = padrao ? 'Padrão: ' + padrao : 'Ex.: Informe o valor no formato correto.';
   }
 
-  function renderForms(selecionados) {
-    var termo = $('busca-form').value.trim().toLowerCase();
-    $('lista-forms').innerHTML = estado.formularios.map(function (f) {
-      var marcado = selecionados.indexOf(String(f.id)) >= 0;
-      var oculto = termo && !marcado && f.name.toLowerCase().indexOf(termo) < 0;
-      return '<label' + (oculto ? ' hidden' : '') + '><input type="checkbox" value="' + f.id + '"' + (marcado ? ' checked' : '') + '> ' + esc(f.name) + '</label>';
-    }).join('') || '<p class="dica">Nenhum formulário ativo.</p>';
-    $('forms-selecionados').textContent = selecionados.length
-      ? selecionados.length + ' formulário(s) selecionado(s). Só aparecem os campos que estão neles.'
-      : 'Vale para todos os formulários.';
-  }
-
-  function camposSelecionados() {
-    return Array.prototype.map.call(document.querySelectorAll('#lista-campos input:checked'), function (c) { return c.value; });
-  }
-
-  function linhaCampo(c, marcado) {
-    return '<label><input type="checkbox" value="' + c.id + '"' + (marcado ? ' checked' : '') + '> ' +
-      esc(c.title) + ' <span class="id">' + esc(NOMES_TIPO_CAMPO[c.type] || c.type) + ' · ' + c.id + '</span></label>';
-  }
-
-  function renderCampos(selecionados) {
-    var termo = $('busca-campo').value.trim().toLowerCase();
-    var forms = formsSelecionados();
-    var permitidos = null;
-    if (forms.length) {
-      permitidos = {};
-      forms.forEach(function (id) {
-        var f = estado.formsPorId[id];
-        (f && f.ticket_field_ids || []).forEach(function (cid) { permitidos[String(cid)] = true; });
-      });
+  // A mensagem personalizada é específica do tipo: ao trocar o tipo, ela é limpa.
+  function aoTrocarTipo() {
+    if (estado.tipoAnterior && estado.tipoAnterior !== $('tipo').value && $('mensagem').value.trim()) {
+      $('mensagem').value = '';
+      toast('A mensagem personalizada foi limpa porque o tipo mudou.');
     }
-    // Marcados ficam sempre no topo; abaixo, os que batem com a busca.
-    var marcados = selecionados.map(function (id) {
-      return estado.camposPorId[id] || { id: id, title: 'Campo ' + id + ' (não encontrado)', type: '' };
-    });
-    var outros = estado.campos.filter(function (c) {
-      var id = String(c.id);
-      if (selecionados.indexOf(id) >= 0) return false;
-      if (permitidos && !permitidos[id]) return false;
-      return !termo || (c.title + ' ' + id).toLowerCase().indexOf(termo) >= 0;
-    });
-    $('lista-campos').innerHTML =
-      marcados.map(function (c) { return linhaCampo(c, true); }).join('') +
-      (marcados.length && outros.length ? '<hr>' : '') +
-      outros.map(function (c) { return linhaCampo(c, false); }).join('') ||
-      '<p class="dica">Nenhum campo encontrado.</p>';
+    estado.tipoAnterior = $('tipo').value;
+    renderOpcoesTipo(regraDoFormulario());
     avisoCampo();
+    testar();
   }
 
-  function avisoCampo() {
-    var sel = camposSelecionados();
-    var tipo = $('tipo').value;
-    $('campos-selecionados').textContent = sel.length
-      ? sel.length + ' campo(s) selecionado(s).'
-      : 'Nenhum campo selecionado.';
-    var avisos = [];
-    var titulo = function (id) { var c = estado.camposPorId[id]; return c ? c.title : id; };
-    var numericos = sel.filter(function (id) { var c = estado.camposPorId[id]; return c && c.type === 'integer'; });
-    var decimais = sel.filter(function (id) { var c = estado.camposPorId[id]; return c && c.type === 'decimal'; });
-    if (numericos.length && ['cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido'].indexOf(tipo) >= 0) {
-      avisos.push('Atenção: ' + numericos.map(titulo).join(', ') + ' é do tipo Numérico no Zendesk, que remove zeros à esquerda (CEP 01310-100 vira 1310100) e não aceita máscara (o valor será gravado só com números). Prefira campos de Texto.');
-    }
-    if (decimais.length && tipo === 'moeda') {
-      avisos.push('Campos Decimais já recusam letras no Zendesk. A regra ainda é útil para mínimo/máximo e para barrar valores negativos.');
-    }
-    var repetidos = sel.filter(function (id) {
-      return estado.regras.some(function (r, i) {
-        return i !== estado.editando && r.ativo !== false && r.campos.map(String).indexOf(id) >= 0;
-      });
-    });
-    if (repetidos.length) avisos.push('Já existe outra regra ativa para ' + repetidos.map(titulo).join(', ') + '; as duas serão aplicadas.');
-    var aviso = avisos.join(' ');
-    $('aviso-campo').textContent = aviso;
-    $('aviso-campo').hidden = !aviso;
-  }
+  // ------------------------------------------------------------ editor: abrir / fechar / ler
 
   function abrirEditor(i, base) {
     estado.editando = i;
     var regra = base || (i >= 0 ? estado.regras[i] : { tipo: 'cep', formatar: true });
-    $('editor-titulo').textContent = i >= 0 ? 'Editar regra' : 'Nova regra';
+    $('editor-titulo').textContent = i >= 0 ? 'Editar regra' : (base ? 'Duplicar regra' : 'Nova regra');
     $('erro-form').textContent = '';
-    $('busca-form').value = '';
-    $('busca-campo').value = '';
+    ['busca-form', 'busca-campo', 'busca-grupo', 'teste-valor'].forEach(function (id) { $(id).value = ''; });
     preencherSelectTipo();
     $('tipo').value = regra.tipo || 'cep';
+    estado.tipoAnterior = $('tipo').value;
     renderForms((regra.formularios || []).map(String));
     renderCampos((regra.campos || []).map(String));
-    renderOpcoesTipo(regra);
+    marcarRadio('gruposModo', regra.gruposModo || 'somente');
+    marcarRadio('grupoBase', regra.grupoBase || 'agente');
+    marcarRadio('funcoesModo', regra.funcoesModo || 'somente');
+    renderGrupos((regra.grupos || []).map(String));
+    renderFuncoes((regra.funcoes || []).map(String));
     $('obrigatorio').checked = !!regra.obrigatorio;
     $('bloquearEnchimento').checked = regra.bloquearEnchimento !== false;
     $('formatar').checked = regra.formatar !== false;
     $('mensagem').value = regra.mensagem || '';
+    renderOpcoesTipo(regra);
     $('lista-status').innerHTML = STATUS.map(function (s) {
-      return '<label><input type="checkbox" value="' + s[0] + '"' + ((regra.status || []).indexOf(s[0]) >= 0 ? ' checked' : '') + '> ' + s[1] + '</label>';
+      return '<label><input type="checkbox" value="' + s[0] + '"' + ((regra.status || []).indexOf(s[0]) >= 0 ? ' checked' : '') + '><span>' + s[1] + '</span></label>';
     }).join('');
-    $('teste-valor').value = '';
     testar();
     $('editor').hidden = false;
     $('conteudo').hidden = true;
@@ -469,13 +582,18 @@
 
   function regraDoFormulario() {
     var r = {
-      campos: camposSelecionados().map(Number),
+      campos: selecionados('lista-campos').map(Number),
       tipo: $('tipo').value,
       obrigatorio: $('obrigatorio').checked || undefined,
       formatar: $('formatar').checked,
       bloquearEnchimento: $('bloquearEnchimento').checked ? undefined : false,
-      formularios: formsSelecionados().map(Number),
-      status: Array.prototype.map.call(document.querySelectorAll('#lista-status input:checked'), function (c) { return c.value; }),
+      formularios: selecionados('lista-forms').map(Number),
+      grupos: selecionados('lista-grupos').map(Number),
+      gruposModo: valorRadio('gruposModo'),
+      grupoBase: valorRadio('grupoBase'),
+      funcoes: selecionados('lista-funcoes'),
+      funcoesModo: valorRadio('funcoesModo'),
+      status: todos('#lista-status input:checked').map(function (c) { return c.value; }),
       mensagem: $('mensagem').value.trim()
     };
     r.nomes = {};
@@ -488,7 +606,7 @@
     });
     var semMascara = r.campos.length > 0 && r.camposNumericos.length === r.campos.length;
     if (estado.editando >= 0 && estado.regras[estado.editando].ativo === false) r.ativo = false;
-    Array.prototype.forEach.call(document.querySelectorAll('#opcoes-tipo [data-opcao]'), function (el) {
+    todos('#opcoes-tipo [data-opcao]').forEach(function (el) {
       var k = el.getAttribute('data-opcao');
       if (el.type === 'checkbox') { if (el.checked && !(k === 'mascara' && semMascara)) r[k] = true; return; }
       var v = el.value.trim();
@@ -503,26 +621,35 @@
   function testar() {
     var saida = $('teste-resultado');
     var valor = $('teste-valor').value;
-    if (!valor) { saida.className = 'dica'; saida.textContent = 'O resultado aparece aqui.'; return; }
+    if (!valor) { saida.className = 'resultado'; saida.textContent = 'O resultado aparece aqui.'; return; }
     try {
-      var regra = V.lerRegras(JSON.stringify([Object.assign(regraDoFormulario(), { campos: [1], camposNumericos: [], ativo: true })]))[0];
+      var base = Object.assign(regraDoFormulario(), { campos: [1], camposNumericos: [], ativo: true });
+      var regra = V.lerRegras(JSON.stringify([base]))[0];
       var r = V.validar(valor, regra);
-      saida.className = r.ok ? 'ok' : 'erro';
+      saida.className = 'resultado ' + (r.ok ? 'ok' : 'erro');
       saida.textContent = r.ok
         ? '✓ Aceito' + (regra.formatar && r.valor !== valor ? ' — será gravado como "' + r.valor + '"' : '')
         : '✕ Bloqueado: ' + r.erro;
     } catch (e) {
-      saida.className = 'erro';
+      saida.className = 'resultado erro';
       saida.textContent = e.message;
     }
   }
 
-  $('busca-form').addEventListener('input', function () { renderForms(formsSelecionados()); });
-  $('lista-forms').addEventListener('change', function () { renderForms(formsSelecionados()); renderCampos(camposSelecionados()); });
-  $('busca-campo').addEventListener('input', function () { renderCampos(camposSelecionados()); });
+  $('busca-form').addEventListener('input', function () { renderForms(selecionados('lista-forms')); });
+  $('lista-forms').addEventListener('change', function () { contadorForms(); renderCampos(selecionados('lista-campos')); });
+  $('busca-campo').addEventListener('input', function () { renderCampos(selecionados('lista-campos')); });
   $('lista-campos').addEventListener('change', avisoCampo);
-  $('tipo').addEventListener('change', function () { renderOpcoesTipo(regraDoFormulario()); avisoCampo(); testar(); });
-  $('form-regra').addEventListener('input', function (ev) { if (ev.target.id !== 'busca-campo' && ev.target.id !== 'busca-form') testar(); });
+  $('busca-grupo').addEventListener('input', function () { renderGrupos(selecionados('lista-grupos')); });
+  $('lista-grupos').addEventListener('change', contadorQuem);
+  $('lista-funcoes').addEventListener('change', contadorQuem);
+  todos('input[name=gruposModo], input[name=grupoBase], input[name=funcoesModo]').forEach(function (el) {
+    el.addEventListener('change', contadorQuem);
+  });
+  $('tipo').addEventListener('change', aoTrocarTipo);
+  $('form-regra').addEventListener('input', function (ev) {
+    if (['busca-campo', 'busca-form', 'busca-grupo'].indexOf(ev.target.id) < 0) testar();
+  });
   $('form-regra').addEventListener('change', testar);
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('editor').hidden) fecharEditor(); });
 
@@ -543,14 +670,14 @@
     }
     var novas = estado.regras.slice();
     if (estado.editando >= 0) novas[estado.editando] = regra; else novas.push(regra);
-    var botoes = document.querySelectorAll('#form-regra button[type=submit]');
-    Array.prototype.forEach.call(botoes, function (b) { b.disabled = true; });
+    var botoes = todos('#form-regra button[type=submit]');
+    botoes.forEach(function (b) { b.disabled = true; });
     salvarNoZendesk(novas).then(function () {
       fecharEditor();
       toast('Regra salva. Os agentes passam a ver a mudança ao recarregar o Zendesk.');
     }).catch(function (e) {
       erroEditor('Erro ao salvar: ' + mensagemErroApi(e));
-    }).then(function () { Array.prototype.forEach.call(botoes, function (b) { b.disabled = false; }); });
+    }).then(function () { botoes.forEach(function (b) { b.disabled = false; }); });
   });
 
   iniciar();

@@ -377,9 +377,43 @@
     return saida;
   }
 
+  /**
+   * A regra vale para este agente/ticket?
+   *   regra.grupos + regra.gruposModo ('somente' | 'exceto')
+   *   regra.grupoBase: 'agente' (grupos do agente logado, padrão) ou 'ticket' (grupo atribuído ao ticket)
+   *   regra.funcoes + regra.funcoesModo: 'admin', 'agent' ou 'cr:<id da função personalizada>'
+   * contexto = { grupos: [ids], funcoes: [chaves], grupoTicket: id } ou null (desconhecido: aplica a regra).
+   */
+  function condicaoOk(ids, modo, valores) {
+    if (!ids || !ids.length) return true;
+    var alvo = ids.map(String);
+    var tem = valores.some(function (v) { return alvo.indexOf(String(v)) >= 0; });
+    return modo === 'exceto' ? !tem : tem;
+  }
+
+  function aplicaAoContexto(regra, contexto) {
+    if (!contexto) return true;
+    var grupos = regra.grupoBase === 'ticket'
+      ? (contexto.grupoTicket ? [contexto.grupoTicket] : [])
+      : (contexto.grupos || []);
+    return condicaoOk(regra.grupos, regra.gruposModo, grupos) &&
+      condicaoOk(regra.funcoes, regra.funcoesModo, contexto.funcoes || []);
+  }
+
+  // Mensagem padrão de erro de cada tipo (para mostrar como exemplo na tela de admin).
+  function mensagemPadrao(tipo) {
+    var exemplos = { cep: 'abc', moeda: 'abc', percentual: 'abc', cpf: 'abc', cnpj: 'abc', cpf_cnpj: 'abc',
+      telefone: 'abc', pedido: 'abc', sku_quantidade: 'abc', numero: 'abc', email: 'abc', texto: '', regex: '' };
+    if (!tipos[tipo] || !exemplos[tipo]) return '';
+    var r = tipos[tipo](exemplos[tipo], { prefixos: ['R'] });
+    return r.ok ? '' : r.erro;
+  }
+
   return {
     validar: validar,
     lerRegras: lerRegras,
+    aplicaAoContexto: aplicaAoContexto,
+    mensagemPadrao: mensagemPadrao,
     ehEnchimento: ehEnchimento,
     descricoes: descricoes,
     tipos: Object.keys(tipos),

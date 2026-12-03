@@ -5,74 +5,120 @@
   <link rel="stylesheet" href="admin.css">
 </head>
 <body>
-  <header class="topo">
-    <div>
-      <h1>Validador de Campos</h1>
-      <p class="sub">Regras de formato aplicadas aos campos de ticket. O agente não consegue salvar o ticket com valores fora do padrão.</p>
-    </div>
-  </header>
-
-  <main id="conteudo">
-    <p class="carregando">Carregando campos e formulários…</p>
-  </main>
-
-  <!-- Editor de regra -->
-  <div id="editor" class="fundo" hidden>
-    <form class="painel" id="form-regra" autocomplete="off">
-      <header>
-        <button type="button" class="btn link" data-acao="fechar">← Voltar para as regras</button>
-        <h2 id="editor-titulo">Nova regra</h2>
-        <span class="espaco"></span>
-        <button type="button" class="btn" data-acao="fechar">Cancelar</button>
-        <button type="submit" class="btn primario">Salvar regra</button>
-      </header>
-
-      <div class="corpo">
-        <section>
-          <h3>1. Onde aplicar</h3>
-          <label class="rotulo">Formulários <span class="dica">deixe vazio para valer em todos</span></label>
-          <input type="search" id="busca-form" placeholder="Buscar formulário…">
-          <div id="lista-forms" class="caixa-opcoes"></div>
-          <p class="dica" id="forms-selecionados"></p>
-
-          <label class="rotulo" for="busca-campo">Campos <span class="dica">marque um ou mais campos com a mesma validação</span></label>
-          <input type="search" id="busca-campo" placeholder="Buscar campo por nome ou ID…">
-          <div id="lista-campos" class="caixa-opcoes campos"></div>
-          <p class="dica" id="campos-selecionados"></p>
-          <p class="aviso" id="aviso-campo" hidden></p>
-        </section>
-
-        <section>
-          <h3>2. Validação</h3>
-          <label class="rotulo" for="tipo">Tipo</label>
-          <select id="tipo"></select>
-          <p class="dica" id="exemplo-tipo"></p>
-          <div id="opcoes-tipo"></div>
-
-          <label class="check"><input type="checkbox" id="obrigatorio"> Obrigatório</label>
-          <label class="check"><input type="checkbox" id="bloquearEnchimento" checked> Bloquear "-", "n/a", "x", "false" e similares</label>
-          <label class="check"><input type="checkbox" id="formatar" checked> Padronizar o valor ao salvar (ex.: tirar pontos e traços do CEP)</label>
-
-          <label class="rotulo">Só validar quando o ticket for salvo como <span class="dica">deixe vazio para sempre</span></label>
-          <div class="linha-checks" id="lista-status"></div>
-
-          <label class="rotulo" for="mensagem">Mensagem personalizada <span class="dica">opcional</span></label>
-          <input type="text" id="mensagem" placeholder="Ex.: Informe o CEP com 8 dígitos, sem letras.">
-        </section>
-
-        <section class="teste">
-          <h3>3. Testar</h3>
-          <input type="text" id="teste-valor" placeholder="Digite um valor para testar a regra">
-          <p id="teste-resultado" class="dica">O resultado aparece aqui.</p>
-        </section>
+  <div class="pagina">
+    <header class="topo">
+      <div class="marca" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1.5"/><path d="M8 17.5l2.6 2.5L16.5 14"/></svg>
       </div>
+      <div>
+        <h1>Validador de Campos</h1>
+        <p class="sub">Defina o formato aceito em cada campo de ticket. O agente só consegue salvar quando os campos estão no padrão.</p>
+      </div>
+    </header>
 
-      <footer>
-        <span class="erro-form" id="erro-form"></span>
-        <button type="button" class="btn" data-acao="fechar">Cancelar</button>
-        <button type="submit" class="btn primario" id="btn-salvar-regra">Salvar regra</button>
-      </footer>
-    </form>
+    <main id="conteudo">
+      <div class="cartao carregando"><span class="spinner"></span> Carregando campos, formulários e grupos…</div>
+    </main>
+
+    <!-- Editor de regra (página própria: a janela do app pode ser maior que a área visível) -->
+    <div id="editor" hidden>
+      <form class="painel" id="form-regra" autocomplete="off">
+        <header class="barra-editor">
+          <button type="button" class="btn link voltar" data-acao="fechar">← Voltar para as regras</button>
+          <h2 id="editor-titulo">Nova regra</h2>
+          <span class="espaco"></span>
+          <button type="button" class="btn" data-acao="fechar">Cancelar</button>
+          <button type="submit" class="btn primario">Salvar regra</button>
+        </header>
+
+        <div class="corpo">
+          <section class="cartao etapa">
+            <div class="etapa-titulo"><span class="numero">1</span><div><h3>Campos</h3><p>Quais campos recebem esta validação</p></div></div>
+
+            <label class="rotulo">Formulários <span class="dica">deixe vazio para valer em todos</span></label>
+            <div class="seletor">
+              <input type="search" id="busca-form" placeholder="Buscar formulário…">
+              <div id="lista-forms" class="opcoes"></div>
+            </div>
+            <p class="dica" id="forms-selecionados"></p>
+
+            <label class="rotulo" for="busca-campo">Campos <span class="dica">marque um ou mais campos com a mesma validação</span></label>
+            <div class="seletor">
+              <input type="search" id="busca-campo" placeholder="Buscar campo por nome ou ID…">
+              <div id="lista-campos" class="opcoes alta"></div>
+            </div>
+            <p class="dica" id="campos-selecionados"></p>
+            <p class="aviso" id="aviso-campo" hidden></p>
+          </section>
+
+          <section class="cartao etapa">
+            <div class="etapa-titulo"><span class="numero">2</span><div><h3>Quem é validado</h3><p>Libere ou restrinja a regra por grupo e função. Deixe vazio para valer para todos.</p></div></div>
+
+            <label class="rotulo">Grupos</label>
+            <div class="linha-opcoes">
+              <div class="segmentado" role="radiogroup" aria-label="Modo dos grupos">
+                <label><input type="radio" name="gruposModo" value="somente" checked><span>Só para estes</span></label>
+                <label><input type="radio" name="gruposModo" value="exceto"><span>Todos, exceto estes</span></label>
+              </div>
+              <div class="segmentado" role="radiogroup" aria-label="Qual grupo considerar">
+                <label><input type="radio" name="grupoBase" value="agente" checked><span>Grupo do agente</span></label>
+                <label><input type="radio" name="grupoBase" value="ticket"><span>Grupo do ticket</span></label>
+              </div>
+            </div>
+            <div class="seletor">
+              <input type="search" id="busca-grupo" placeholder="Buscar grupo…">
+              <div id="lista-grupos" class="opcoes"></div>
+            </div>
+            <p class="dica" id="grupos-selecionados"></p>
+
+            <label class="rotulo">Funções</label>
+            <div class="linha-opcoes">
+              <div class="segmentado" role="radiogroup" aria-label="Modo das funções">
+                <label><input type="radio" name="funcoesModo" value="somente" checked><span>Só para estas</span></label>
+                <label><input type="radio" name="funcoesModo" value="exceto"><span>Todas, exceto estas</span></label>
+              </div>
+            </div>
+            <div class="seletor">
+              <div id="lista-funcoes" class="opcoes"></div>
+            </div>
+            <p class="dica" id="funcoes-selecionadas"></p>
+          </section>
+
+          <section class="cartao etapa">
+            <div class="etapa-titulo"><span class="numero">3</span><div><h3>Validação</h3><p>O formato aceito e quando validar</p></div></div>
+
+            <label class="rotulo" for="tipo">Tipo</label>
+            <select id="tipo"></select>
+            <p class="dica" id="exemplo-tipo"></p>
+            <div id="opcoes-tipo"></div>
+
+            <div class="interruptores">
+              <label class="interruptor"><input type="checkbox" id="obrigatorio"><span class="trilho"></span> Obrigatório</label>
+              <label class="interruptor"><input type="checkbox" id="bloquearEnchimento" checked><span class="trilho"></span> Bloquear "-", "n/a", "x", "false" e similares</label>
+              <label class="interruptor"><input type="checkbox" id="formatar" checked><span class="trilho"></span> Padronizar o valor ao salvar (ex.: tirar pontos e traços)</label>
+            </div>
+
+            <label class="rotulo">Só validar quando o ticket for salvo como <span class="dica">deixe vazio para sempre</span></label>
+            <div class="chips-check" id="lista-status"></div>
+
+            <label class="rotulo" for="mensagem">Mensagem para o agente <span class="dica">opcional — vazio usa a mensagem padrão abaixo</span></label>
+            <input type="text" id="mensagem">
+          </section>
+
+          <section class="cartao etapa teste">
+            <div class="etapa-titulo"><span class="numero">4</span><div><h3>Testar</h3><p>Digite um valor para ver se seria aceito</p></div></div>
+            <input type="text" id="teste-valor" placeholder="Ex.: 01310-100">
+            <div id="teste-resultado" class="resultado">O resultado aparece aqui.</div>
+          </section>
+        </div>
+
+        <footer class="barra-editor rodape">
+          <span class="erro-form" id="erro-form"></span>
+          <button type="button" class="btn" data-acao="fechar">Cancelar</button>
+          <button type="submit" class="btn primario" id="btn-salvar-regra">Salvar regra</button>
+        </footer>
+      </form>
+    </div>
   </div>
 
   <div id="toast" class="toast" hidden></div>

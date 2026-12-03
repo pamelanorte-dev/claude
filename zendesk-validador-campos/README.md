@@ -13,6 +13,7 @@ Cada regra define:
 - **Um ou mais campos** com a mesma validação (ex.: todos os CEPs numa regra só) e, se quiser, **formulários** onde vale (vazio = todos)
 - **Tipo**: CEP, Valor (R$), Percentual, CPF, CNPJ, CPF ou CNPJ, Telefone, Número do pedido (com letra opcional no início, ex.: `R`), SKU e quantidade (`123456-1,987654321-2`), Somente números, E-mail, Texto, Expressão regular
 - **Obrigatório**, **status** em que vale (ex.: só ao Resolver), **mensagem personalizada**
+- **Quem é validado**: por **grupo** (do agente ou do ticket) e por **função** (Administrador, Agente ou funções personalizadas), no modo "só para estes" ou "todos, exceto estes". Ex.: liberar a Supervisão de uma regra
 - **Bloquear enchimento**: `-`, `--`, `.`, `n/a`, `x`, `false`, `null`, `sem`, `nenhum`… são recusados (ligado por padrão). Sem a informação, o agente deixa o campo vazio
 - **Padronizar ao salvar**: ex.: `R$ 1.500,50` → `1500.50`, `01310-100` → `01310100`, `r123` → `R123` (mesmo formato que já existe nos tickets)
 

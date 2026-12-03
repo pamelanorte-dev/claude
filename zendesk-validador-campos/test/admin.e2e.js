@@ -30,6 +30,9 @@ window.ZAFClient = { init: function () { return {
   request: function (o) {
     if (o.url.indexOf('/ticket_fields') >= 0) return Promise.resolve({ ticket_fields: CAMPOS, next_page: null });
     if (o.url.indexOf('/ticket_forms') >= 0) return Promise.resolve({ ticket_forms: FORMS, next_page: null });
+    if (o.url.indexOf('/groups') >= 0) return Promise.resolve({ groups: [
+      { id: 10, name: 'Supervisão' }, { id: 20, name: 'Atendimento N1' }, { id: 30, name: 'Financeiro' }], next_page: null });
+    if (o.url.indexOf('/custom_roles') >= 0) return Promise.resolve({ custom_roles: [{ id: 7, name: 'Líder de equipe' }], next_page: null });
     if (o.url === '/api/v2/apps/installations/42.json') {
       if (o.type === 'PUT') {
         var body = JSON.parse(o.data);
@@ -65,6 +68,7 @@ async function abrir(browser, antes) {
 
   const page = await abrir(browser);
   await page.waitForSelector('text=Nenhuma regra ainda');
+  if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-vazio.png') });
 
   const ids = () => page.$$eval('#lista-campos input', (os) => os.map((o) => o.value));
   const marcar = (id) => page.check('#lista-campos input[value="' + id + '"]');
@@ -77,7 +81,7 @@ async function abrir(browser, antes) {
   assert.deepStrictEqual(await ids(), ['56148796469019']);
   await marcar('56148796469019');
   await page.selectOption('#tipo', 'cep');
-  await page.check('#lista-status input[value="solved"]');
+  await page.click('#lista-status label:has(input[value="solved"])');
   await page.fill('#teste-valor', '-');
   assert.match(await page.textContent('#teste-resultado'), /Bloqueado/);
   await page.fill('#teste-valor', '01310-100');
@@ -108,7 +112,7 @@ async function abrir(browser, antes) {
   assert.deepStrictEqual(await ids(), ['56148796469019', '40101977451035', '33669974881435']);
   assert.match(await page.textContent('#campos-selecionados'), /2 campo/);
   await page.selectOption('#tipo', 'cep');
-  await page.check('[data-opcao="mascara"]');
+  await page.click('label:has([data-opcao="mascara"])');
   assert.match(await page.textContent('#aviso-campo'), /zeros à esquerda/);
   assert.match(await page.textContent('#aviso-campo'), /Já existe outra regra ativa para CEP/);
   if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-multi.png') });
@@ -121,10 +125,10 @@ async function abrir(browser, antes) {
   const { lerRegras } = require('../assets/validators.js');
   const porCampo = lerRegras(JSON.stringify([salvo[1]]));
   assert.deepStrictEqual(porCampo.map((r) => [r.campo, r.mascara]), [['56148796469019', true], ['40101977451035', false]]);
-  assert.match(await page.textContent('tbody tr:nth-child(2)'), /2 campos/);
+  assert.match(await page.textContent('.regra:nth-child(2)'), /2 campos/);
 
   // Editar mantém os campos marcados.
-  await page.click('tbody tr:nth-child(2) [data-acao="editar"]');
+  await page.click('.regra:nth-child(2) [data-acao="editar"]');
   assert.deepStrictEqual(await page.$$eval('#lista-campos input:checked', (os) => os.map((o) => o.value)), ['56148796469019', '40101977451035']);
   await page.click('footer [data-acao="fechar"]');
 
@@ -144,22 +148,48 @@ async function abrir(browser, antes) {
   assert.match(await page.textContent('#teste-resultado'), /Aceito/);
   await page.fill('#teste-valor', 'Z123');
   assert.match(await page.textContent('#teste-resultado'), /Bloqueado/);
+  // Grupos e funções: vale para todos, exceto Supervisão e Líder de equipe; olhando o grupo do ticket.
+  await page.click('label:has(input[name=gruposModo][value=exceto])');
+  await page.click('label:has(input[name=grupoBase][value=ticket])');
+  await page.fill('#busca-grupo', 'super');
+  await page.check('#lista-grupos input[value="10"]');
+  await page.click('label:has(input[name=funcoesModo][value=exceto])');
+  await page.check('#lista-funcoes input[value="cr:7"]');
+  assert.match(await page.textContent('#grupos-selecionados'), /NÃO vale quando o grupo do ticket/);
+  assert.match(await page.textContent('#funcoes-selecionadas'), /ficam livres/);
+  // Mensagem personalizada é limpa ao trocar o tipo.
+  await page.fill('#mensagem', 'Informe o CEP sem letras');
+  await page.selectOption('#tipo', 'cep');
+  assert.strictEqual(await page.inputValue('#mensagem'), '');
+  assert.match(await page.getAttribute('#mensagem', 'placeholder'), /Padrão: CEP/);
+  await page.selectOption('#tipo', 'pedido');
+  await page.fill('#mensagem', 'Pedido só com números');
+  if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-quem.png'), fullPage: true });
   await page.click('#btn-salvar-regra');
   await page.waitForSelector('#editor', { state: 'hidden' });
+  salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  const pedido = salvo[2];
+  assert.deepStrictEqual([pedido.grupos, pedido.gruposModo, pedido.grupoBase, pedido.funcoes, pedido.funcoesModo, pedido.mensagem],
+    [[10], 'exceto', 'ticket', ['cr:7'], 'exceto', 'Pedido só com números']);
+  assert.match(await page.textContent('.regra:nth-child(3)'), /Exceto tickets do grupo Supervisão/);
+  assert.match(await page.textContent('.regra:nth-child(3)'), /Exceto Líder de equipe/);
+  // Regra sem grupos/funções não grava campos vazios.
+  assert.strictEqual(salvo[0].gruposModo, undefined);
+  assert.strictEqual(salvo[0].funcoes, undefined);
 
   // Desativa a primeira regra.
-  await page.click('tbody tr:first-child .toggle span');
+  await page.click('.regra:first-child .toggle span');
   await page.waitForFunction(() => JSON.parse(window.__instalacao.settings.regras)[0].ativo === false);
   if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-lista.png'), fullPage: true });
 
   // Edição simultânea por outra pessoa é detectada.
   await page.evaluate(() => { window.__instalacao.settings.regras = '[]'; });
-  await page.click('tbody tr:first-child [data-acao="excluir"]');
+  await page.click('.regra:first-child [data-acao="excluir"]');
   await page.waitForSelector('.toast.erro');
   assert.match(await page.textContent('.toast'), /Outra pessoa alterou/);
 
   // As regras salvas pela tela são lidas pelo app do ticket (uma por campo).
-  assert.strictEqual(lerRegras(JSON.stringify(salvo)).length, 3);
+  assert.strictEqual(lerRegras(JSON.stringify(salvo)).length, 4);
 
   await browser.close();
   console.log('OK - tela de admin passou em todos os cenários');
