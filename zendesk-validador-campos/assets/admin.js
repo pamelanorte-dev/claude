@@ -383,7 +383,7 @@
     var tipo = $('tipo').value;
     var aviso = '';
     if (c && c.type === 'integer' && ['cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido'].indexOf(tipo) >= 0) {
-      aviso = 'Atenção: este campo é do tipo Numérico no Zendesk, que remove zeros à esquerda (CEP 01310-100 vira 1310100). Prefira um campo de Texto.';
+      aviso = 'Atenção: este campo é do tipo Numérico no Zendesk, que remove zeros à esquerda (CEP 01310-100 vira 1310100) e não aceita máscara (o valor será gravado só com números). Prefira um campo de Texto.';
     } else if (c && c.type === 'decimal' && tipo === 'moeda') {
       aviso = 'Campos Decimais já recusam letras no Zendesk. A regra ainda é útil para mínimo/máximo e para barrar valores negativos.';
     }
@@ -417,11 +417,16 @@
     $('teste-valor').value = '';
     testar();
     $('editor').hidden = false;
-    $('busca-campo').focus();
+    $('conteudo').hidden = true;
+    document.querySelector('.topo').hidden = true;
+    window.scrollTo(0, 0);
+    $('busca-campo').focus({ preventScroll: true });
   }
 
   function fecharEditor() {
     $('editor').hidden = true;
+    $('conteudo').hidden = false;
+    document.querySelector('.topo').hidden = false;
     estado.editando = null;
   }
 
@@ -438,10 +443,11 @@
     };
     var c = estado.camposPorId[r.campo];
     if (c) r.nome = c.title;
+    var semMascara = c && (c.type === 'integer' || c.type === 'decimal');
     if (estado.editando >= 0 && estado.regras[estado.editando].ativo === false) r.ativo = false;
     Array.prototype.forEach.call(document.querySelectorAll('#opcoes-tipo [data-opcao]'), function (el) {
       var k = el.getAttribute('data-opcao');
-      if (el.type === 'checkbox') { if (el.checked) r[k] = true; return; }
+      if (el.type === 'checkbox') { if (el.checked && !(k === 'mascara' && semMascara)) r[k] = true; return; }
       var v = el.value.trim();
       if (v === '') { if (k === 'prefixos') r[k] = []; return; }
       if (el.getAttribute('data-tipo') === 'number') r[k] = Number(v.replace(',', '.'));
@@ -477,26 +483,31 @@
   $('form-regra').addEventListener('change', testar);
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('editor').hidden) fecharEditor(); });
 
+  function erroEditor(msg) {
+    $('erro-form').textContent = msg;
+    toast(msg, true);
+  }
+
   $('form-regra').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var regra = regraDoFormulario();
-    if (!regra.campo) { $('erro-form').textContent = 'Escolha o campo.'; return; }
+    if (!regra.campo) { erroEditor('Escolha o campo.'); return; }
     try {
       V.lerRegras(JSON.stringify([regra]));
     } catch (e) {
-      $('erro-form').textContent = e.message.replace(/^Regra #1:? ?/, '');
+      erroEditor(e.message.replace(/^Regra #1:? ?/, ''));
       return;
     }
     var novas = estado.regras.slice();
     if (estado.editando >= 0) novas[estado.editando] = regra; else novas.push(regra);
-    var botao = $('btn-salvar-regra');
-    botao.disabled = true;
+    var botoes = document.querySelectorAll('#form-regra button[type=submit]');
+    Array.prototype.forEach.call(botoes, function (b) { b.disabled = true; });
     salvarNoZendesk(novas).then(function () {
       fecharEditor();
       toast('Regra salva. Os agentes passam a ver a mudança ao recarregar o Zendesk.');
     }).catch(function (e) {
-      $('erro-form').textContent = 'Erro ao salvar: ' + mensagemErroApi(e);
-    }).then(function () { botao.disabled = false; });
+      erroEditor('Erro ao salvar: ' + mensagemErroApi(e));
+    }).then(function () { Array.prototype.forEach.call(botoes, function (b) { b.disabled = false; }); });
   });
 
   iniciar();

@@ -80,7 +80,13 @@ async function abrir(browser, antes) {
   await page.fill('#teste-valor', '01310-100');
   assert.match(await page.textContent('#teste-resultado'), /Aceito.*01310100/);
   if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-editor.png') });
-  await page.click('#btn-salvar-regra');
+  // Botão "Salvar" do topo fica visível sem rolar a página.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const topo = page.locator('.painel > header button[type=submit]');
+  assert.ok(await topo.isVisible());
+  const caixa = await topo.boundingBox();
+  assert.ok(caixa.y < 200, 'botão salvar deveria estar no topo, y=' + caixa.y + ' scroll=' + await page.evaluate(() => window.scrollY));
+  await topo.click();
   await page.waitForSelector('#editor', { state: 'hidden' });
 
   let salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
@@ -106,7 +112,11 @@ async function abrir(browser, antes) {
   await page.selectOption('#campo', '40101977451035');
   await page.selectOption('#tipo', 'cep');
   assert.match(await page.textContent('#aviso-campo'), /zeros à esquerda/);
-  await page.click('[data-acao="fechar"]');
+  // Campo Numérico não recebe máscara, mesmo se marcada.
+  await page.check('[data-opcao="mascara"]');
+  await page.fill('#teste-valor', '01310-100');
+  assert.match(await page.textContent('#teste-resultado'), /"01310100"/);
+  await page.click("footer [data-acao=\"fechar\"]");
 
   // Desativa a primeira regra.
   await page.click('tbody tr:first-child .toggle span');

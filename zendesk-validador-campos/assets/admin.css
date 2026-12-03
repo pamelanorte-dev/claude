@@ -69,13 +69,17 @@ details.bloco textarea { min-height: 180px; font: 12px/1.4 ui-monospace, Menlo, 
 .config-geral label { display: block; margin: 6px 0; }
 
 /* Editor */
-.fundo { position: fixed; inset: 0; background: rgba(47, 57, 65, .45); display: flex; justify-content: flex-end; z-index: 10; }
+/* O editor é uma página normal (não flutuante): a janela do app no Zendesk pode ser
+   maior que a área visível, e um painel fixo deixaria os botões fora da tela. */
+.fundo { padding: 16px 32px 48px; }
 .fundo[hidden] { display: none; }
-.painel { background: #fff; width: min(560px, 100%); height: 100%; display: flex; flex-direction: column; box-shadow: -8px 0 24px rgba(0,0,0,.15); }
-.painel > header, .painel > footer { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-bottom: 1px solid var(--linha); }
-.painel > header { justify-content: space-between; }
-.painel > footer { border-top: 1px solid var(--linha); border-bottom: 0; justify-content: flex-end; }
-.painel .corpo { overflow-y: auto; padding: 8px 20px 20px; flex: 1; }
+.painel { max-width: 760px; }
+.painel > header, .painel > footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 0; }
+.painel > header { border-bottom: 1px solid var(--linha); }
+.painel > header .btn.link { width: 100%; text-align: left; padding-left: 0; }
+.painel > footer { border-top: 1px solid var(--linha); }
+.espaco { flex: 1; }
+.painel .corpo { padding: 0 0 8px; }
 .painel section { padding: 14px 0; border-bottom: 1px solid var(--linha); }
 .painel section:last-child { border-bottom: 0; }
 .fechar { border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: var(--suave); }
@@ -100,3 +104,4 @@ details.bloco textarea { min-height: 180px; font: 12px/1.4 ui-monospace, Menlo, 
   background: var(--texto); color: #fff; padding: 10px 16px; border-radius: 4px; z-index: 20; max-width: 90%;
 }
 .toast.erro { background: var(--vermelho); }
+.topo[hidden], main[hidden] { display: none; }
