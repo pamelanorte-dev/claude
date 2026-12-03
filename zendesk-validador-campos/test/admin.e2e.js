@@ -1,0 +1,128 @@
+// Teste da tela de admin num navegador, com ZAFClient e API simulados.
+// Rode com: node test/admin.e2e.js [pasta-para-screenshots]
+const path = require('path');
+const assert = require('assert');
+const { chromium } = require('playwright');
+
+const assets = path.join(__dirname, '..', 'assets');
+const pastaPrints = process.argv[2];
+
+const mock = `
+window.__instalacao = { settings: { regras: '[]', somente_alterados: true, avisar_ao_digitar: true } };
+window.__puts = [];
+window.__papel = window.__papel || 'admin';
+var CAMPOS = [
+  { id: 56148796469019, title: 'CEP', type: 'text', active: true },
+  { id: 40101977451035, title: 'CEP', type: 'integer', active: true },
+  { id: 54008927644443, title: 'Valor Item (R$): Valor total do(s) produto(s)', type: 'text', active: true },
+  { id: 33669974881435, title: 'Pedido Filho', type: 'text', active: true },
+  { id: 33670027501339, title: 'SKU - Item e Quantidade', type: 'textarea', active: true },
+  { id: 11111, title: 'Motivo (lista)', type: 'tagger', active: true },
+  { id: 22222, title: 'Campo antigo', type: 'text', active: false }
+];
+var FORMS = [
+  { id: 900, name: 'Troca e Devolução', active: true, ticket_field_ids: [56148796469019, 33669974881435, 33670027501339] },
+  { id: 901, name: 'Financeiro', active: true, ticket_field_ids: [54008927644443] }
+];
+window.ZAFClient = { init: function () { return {
+  get: function () { return Promise.resolve({ currentUser: { role: window.__papel } }); },
+  metadata: function () { return Promise.resolve({ installationId: 42, settings: {} }); },
+  request: function (o) {
+    if (o.url.indexOf('/ticket_fields') >= 0) return Promise.resolve({ ticket_fields: CAMPOS, next_page: null });
+    if (o.url.indexOf('/ticket_forms') >= 0) return Promise.resolve({ ticket_forms: FORMS, next_page: null });
+    if (o.url === '/api/v2/apps/installations/42.json') {
+      if (o.type === 'PUT') {
+        var body = JSON.parse(o.data);
+        window.__puts.push(body);
+        Object.assign(window.__instalacao.settings, body.settings);
+        return Promise.resolve(window.__instalacao);
+      }
+      return Promise.resolve(JSON.parse(JSON.stringify(window.__instalacao)));
+    }
+    return Promise.reject({ statusText: 'URL inesperada ' + o.url });
+  }
+}; } };
+`;
+
+async function abrir(browser, antes) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 760 }, deviceScaleFactor: 2 });
+  await page.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  if (antes) await page.addInitScript(antes);
+  await page.addInitScript(mock);
+  page.on('dialog', (d) => d.accept());
+  page.on('pageerror', (e) => { throw e; });
+  await page.goto('file://' + path.join(assets, 'admin.html'));
+  return page;
+}
+
+(async () => {
+  const browser = await chromium.launch();
+
+  // Não-admin não vê a tela.
+  const agente = await abrir(browser, 'window.__papel = "agent";');
+  await agente.waitForSelector('text=Apenas administradores');
+  await agente.close();
+
+  const page = await abrir(browser);
+  await page.waitForSelector('text=Nenhuma regra ainda');
+
+  // Cria regra de CEP limitada ao formulário "Troca e Devolução".
+  await page.click('#btn-nova');
+  await page.check('#lista-forms input[value="900"]');
+  const opcoes = await page.$$eval('#campo option', (os) => os.map((o) => o.value));
+  assert.deepStrictEqual(opcoes.sort(), ['33669974881435', '33670027501339', '56148796469019'], 'só campos do formulário, sem listas nem inativos');
+  await page.fill('#busca-campo', 'cep');
+  await page.selectOption('#campo', '56148796469019');
+  await page.selectOption('#tipo', 'cep');
+  await page.check('#lista-status input[value="solved"]');
+  await page.fill('#teste-valor', '-');
+  assert.match(await page.textContent('#teste-resultado'), /Bloqueado/);
+  await page.fill('#teste-valor', '01310-100');
+  assert.match(await page.textContent('#teste-resultado'), /Aceito.*01310100/);
+  if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-editor.png') });
+  await page.click('#btn-salvar-regra');
+  await page.waitForSelector('#editor', { state: 'hidden' });
+
+  let salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  assert.deepStrictEqual(salvo[0], {
+    campo: 56148796469019, tipo: 'cep', formatar: true, formularios: [900], status: ['solved'], nome: 'CEP'
+  });
+
+  // Regra de pedido aceitando prefixo R.
+  await page.click('#btn-nova');
+  await page.fill('#busca-campo', 'pedido');
+  await page.selectOption('#campo', '33669974881435');
+  await page.selectOption('#tipo', 'pedido');
+  assert.strictEqual(await page.inputValue('[data-opcao="prefixos"]'), 'R');
+  await page.fill('#teste-valor', 'R123');
+  assert.match(await page.textContent('#teste-resultado'), /Aceito/);
+  await page.fill('#teste-valor', 'Z123');
+  assert.match(await page.textContent('#teste-resultado'), /Bloqueado/);
+  await page.click('#btn-salvar-regra');
+  await page.waitForSelector('#editor', { state: 'hidden' });
+
+  // Aviso ao escolher campo Numérico para CEP.
+  await page.click('#btn-nova');
+  await page.selectOption('#campo', '40101977451035');
+  await page.selectOption('#tipo', 'cep');
+  assert.match(await page.textContent('#aviso-campo'), /zeros à esquerda/);
+  await page.click('[data-acao="fechar"]');
+
+  // Desativa a primeira regra.
+  await page.click('tbody tr:first-child .toggle span');
+  await page.waitForFunction(() => JSON.parse(window.__instalacao.settings.regras)[0].ativo === false);
+  if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-lista.png'), fullPage: true });
+
+  // Edição simultânea por outra pessoa é detectada.
+  await page.evaluate(() => { window.__instalacao.settings.regras = '[]'; });
+  await page.click('tbody tr:first-child [data-acao="excluir"]');
+  await page.waitForSelector('.toast.erro');
+  assert.match(await page.textContent('.toast'), /Outra pessoa alterou/);
+
+  // As regras salvas pela tela são lidas pelo app do ticket.
+  const { lerRegras } = require('../assets/validators.js');
+  assert.strictEqual(lerRegras(JSON.stringify(salvo)).length, 1);
+
+  await browser.close();
+  console.log('OK - tela de admin passou em todos os cenários');
+})().catch((e) => { console.error(e); process.exit(1); });

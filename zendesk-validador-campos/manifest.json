@@ -1,0 +1,44 @@
+{
+  "name": "Validador de Campos",
+  "author": {
+    "name": "MadeiraMadeira CX",
+    "email": "pamela.norte@madeiramadeira.com.br"
+  },
+  "defaultLocale": "pt-br",
+  "private": true,
+  "location": {
+    "support": {
+      "ticket_sidebar": {
+        "url": "assets/iframe.html",
+        "flexible": true
+      },
+      "new_ticket_sidebar": {
+        "url": "assets/iframe.html",
+        "flexible": true
+      },
+      "nav_bar": {
+        "url": "assets/admin.html"
+      }
+    }
+  },
+  "version": "1.0.0",
+  "frameworkVersion": "2.0",
+  "parameters": [
+    {
+      "name": "regras",
+      "type": "hidden",
+      "required": false,
+      "default": "[]"
+    },
+    {
+      "name": "somente_alterados",
+      "type": "checkbox",
+      "default": true
+    },
+    {
+      "name": "avisar_ao_digitar",
+      "type": "checkbox",
+      "default": true
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "app": {
+    "name": "Field Validator",
+    "short_description": "Validates ZIP code, amount, CPF/CNPJ, phone, order and SKU fields and blocks saving the ticket when they are invalid.",
+    "long_description": "Validates the configured ticket fields while the agent fills them in and prevents saving a ticket with invalid values.",
+    "installation_instructions": "After installing, open the Field Validator icon in the Zendesk nav bar (admins only) to build the rules.",
+    "parameters": {
+      "regras": {
+        "label": "Validation rules (JSON)",
+        "helpText": "Managed by the app's admin screen."
+      },
+      "somente_alterados": {
+        "label": "Only block fields changed by the agent",
+        "helpText": "Old invalid values only block saving if the agent edits the field."
+      },
+      "avisar_ao_digitar": {
+        "label": "Warn while typing",
+        "helpText": "Shows a notification when the agent stops typing and the value is invalid."
+      }
+    }
+  }
+}

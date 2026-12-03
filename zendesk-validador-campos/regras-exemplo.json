@@ -1,0 +1,25 @@
+[
+  { "campo": 34795071848859, "nome": "[Entrega] CEP", "tipo": "cep" },
+  { "campo": 55080490860059, "nome": "[Fiscal] CEP", "tipo": "cep" },
+  { "campo": 54324821141659, "nome": "[RCA] Endereço: CEP", "tipo": "cep" },
+  { "campo": 56148796469019, "nome": "CEP", "tipo": "cep" },
+
+  { "campo": 53967766118939, "nome": "Valor do desconto", "tipo": "moeda" },
+  { "campo": 54008927644443, "nome": "Valor Item (R$)", "tipo": "moeda" },
+  { "campo": 54008988541979, "nome": "Valor Frete (R$)", "tipo": "moeda" },
+  { "campo": 53967714342043, "nome": "Porcentagem do valor do desconto", "tipo": "percentual" },
+
+  { "campo": 36789104577819, "nome": "CPF/CNPJ", "tipo": "cpf_cnpj" },
+  { "campo": 55015587059867, "nome": "CPF/CNPJ do Responsável pela Entrega", "tipo": "cpf_cnpj" },
+  { "campo": 57904269302299, "nome": "RA CPF do usuário", "tipo": "cpf" },
+
+  { "campo": 56285843886363, "nome": "Telefone/WhatsApp do Cliente", "tipo": "telefone" },
+  { "campo": 54325085872411, "nome": "[RCA] Telefone do cliente", "tipo": "telefone" },
+  { "campo": 54600233481883, "nome": "[Crédito] Telefone do cliente", "tipo": "telefone" },
+
+  { "campo": 33462945946907, "nome": "Pedido Pai", "tipo": "pedido", "prefixos": ["R"] },
+  { "campo": 33669974881435, "nome": "Pedido Filho", "tipo": "pedido", "prefixos": ["R"] },
+  { "campo": 52972174427675, "nome": "Pedido Serviço", "tipo": "pedido", "prefixos": ["R"] },
+
+  { "campo": 33670027501339, "nome": "SKU - Item e Quantidade", "tipo": "sku_quantidade" }
+]

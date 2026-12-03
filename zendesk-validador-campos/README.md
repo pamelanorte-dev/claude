@@ -1,0 +1,46 @@
+# Validador de Campos (app Zendesk)
+
+App privado para o Agent Workspace que **impede o agente de salvar o ticket** com campos fora do padrão (letras em CEP, valor, pedido, `-` no lugar de informação etc.). As regras são criadas por admins numa tela própria, sem mexer em código.
+
+## Como funciona
+
+| Onde | O quê |
+|---|---|
+| **Ícone na barra de navegação** (só admins) | Tela para criar, editar, testar, ativar/desativar e excluir regras |
+| **Barra lateral do ticket** (novo e existente) | Mostra quais campos estão fora do padrão, avisa enquanto o agente digita e **bloqueia o salvamento** com a lista do que corrigir |
+
+Cada regra define:
+- **Campo** e, se quiser, **formulários** onde vale (vazio = todos)
+- **Tipo**: CEP, Valor (R$), Percentual, CPF, CNPJ, CPF ou CNPJ, Telefone, Número do pedido (com letra opcional no início, ex.: `R`), SKU e quantidade (`123456-1,987654321-2`), Somente números, E-mail, Texto, Expressão regular
+- **Obrigatório**, **status** em que vale (ex.: só ao Resolver), **mensagem personalizada**
+- **Bloquear enchimento**: `-`, `--`, `.`, `n/a`, `x`, `false`, `null`, `sem`, `nenhum`… são recusados (ligado por padrão). Sem a informação, o agente deixa o campo vazio
+- **Padronizar ao salvar**: ex.: `R$ 1.500,50` → `1500.50`, `01310-100` → `01310100`, `r123` → `R123` (mesmo formato que já existe nos tickets)
+
+Comportamentos de segurança:
+- O app **nunca apaga nem altera valores antigos**. Um valor antigo fora do padrão (ex.: `meli_...` vindo de integração) aparece como aviso e só bloqueia se o agente mexer no campo (configurável).
+- Campos escondidos (ex.: pelo app de campos condicionais) ou fora do formulário não são validados.
+- Se a configuração estiver quebrada ou o app der erro, **ele não trava o agente**.
+- A tela de admin detecta se outra pessoa alterou as regras ao mesmo tempo e não sobrescreve.
+
+## Instalação
+
+1. Gere o pacote: `python3 empacotar.py` → `dist/validador-de-campos.zip`
+2. Admin Center → **Apps e integrações → Apps → Apps do Zendesk Support → Fazer upload de app privado** → envie o .zip
+3. Instale (recomendado: primeiro na **sandbox**)
+4. Abra o ícone **Validador de Campos** na barra de navegação e crie as regras
+   - Atalho: em *Importar / exportar regras (JSON)* cole o conteúdo de [`regras-exemplo.json`](regras-exemplo.json), que tem as regras sugeridas para CEP, valor, CPF/CNPJ, telefone, pedido e SKU com os IDs dos campos atuais
+
+> Mudanças nas regras valem para o agente depois que ele **recarregar o Zendesk** (F5).
+
+## Limitações
+
+- Valida só o que o **agente faz na interface**. API, integrações, gatilhos, macros e formulário da Central de Ajuda não passam pelo app.
+- Campos **Numéricos** do Zendesk removem zero à esquerda (CEP `01310-100` vira `1310100`). A tela avisa; para CEP/CPF/telefone prefira campos de **Texto**.
+
+## Testes
+
+```bash
+node --test test/*.test.js        # regras de validação
+node test/sidebar.e2e.js          # barra lateral (Zendesk simulado, requer Playwright)
+node test/admin.e2e.js            # tela de admin (Zendesk simulado, requer Playwright)
+```

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <header class="topo">
+    <div>
+      <h1>Validador de Campos</h1>
+      <p class="sub">Regras de formato aplicadas aos campos de ticket. O agente não consegue salvar o ticket com valores fora do padrão.</p>
+    </div>
+    <button id="btn-nova" class="btn primario" disabled>+ Nova regra</button>
+  </header>
+
+  <main id="conteudo">
+    <p class="carregando">Carregando campos e formulários…</p>
+  </main>
+
+  <!-- Editor de regra -->
+  <div id="editor" class="fundo" hidden>
+    <form class="painel" id="form-regra" autocomplete="off">
+      <header>
+        <h2 id="editor-titulo">Nova regra</h2>
+        <button type="button" class="fechar" data-acao="fechar" aria-label="Fechar">×</button>
+      </header>
+
+      <div class="corpo">
+        <section>
+          <h3>1. Onde aplicar</h3>
+          <label class="rotulo">Formulários <span class="dica">deixe vazio para valer em todos</span></label>
+          <input type="search" id="busca-form" placeholder="Buscar formulário…">
+          <div id="lista-forms" class="caixa-opcoes"></div>
+          <p class="dica" id="forms-selecionados"></p>
+
+          <label class="rotulo" for="busca-campo">Campo</label>
+          <input type="search" id="busca-campo" placeholder="Buscar campo por nome ou ID…">
+          <select id="campo" size="7" required></select>
+          <p class="aviso" id="aviso-campo" hidden></p>
+        </section>
+
+        <section>
+          <h3>2. Validação</h3>
+          <label class="rotulo" for="tipo">Tipo</label>
+          <select id="tipo"></select>
+          <p class="dica" id="exemplo-tipo"></p>
+          <div id="opcoes-tipo"></div>
+
+          <label class="check"><input type="checkbox" id="obrigatorio"> Obrigatório</label>
+          <label class="check"><input type="checkbox" id="bloquearEnchimento" checked> Bloquear "-", "n/a", "x", "false" e similares</label>
+          <label class="check"><input type="checkbox" id="formatar" checked> Padronizar o valor ao salvar (ex.: tirar pontos e traços do CEP)</label>
+
+          <label class="rotulo">Só validar quando o ticket for salvo como <span class="dica">deixe vazio para sempre</span></label>
+          <div class="linha-checks" id="lista-status"></div>
+
+          <label class="rotulo" for="mensagem">Mensagem personalizada <span class="dica">opcional</span></label>
+          <input type="text" id="mensagem" placeholder="Ex.: Informe o CEP com 8 dígitos, sem letras.">
+        </section>
+
+        <section class="teste">
+          <h3>3. Testar</h3>
+          <input type="text" id="teste-valor" placeholder="Digite um valor para testar a regra">
+          <p id="teste-resultado" class="dica">O resultado aparece aqui.</p>
+        </section>
+      </div>
+
+      <footer>
+        <span class="erro-form" id="erro-form"></span>
+        <button type="button" class="btn" data-acao="fechar">Cancelar</button>
+        <button type="submit" class="btn primario" id="btn-salvar-regra">Salvar regra</button>
+      </footer>
+    </form>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="https://static.zdassets.com/zendesk_app_framework_sdk/2.0/zaf_sdk.min.js"></script>
+  <script src="validators.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

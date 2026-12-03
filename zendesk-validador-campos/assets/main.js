@@ -1,0 +1,228 @@
+/*
+ * Validador de Campos — app de barra lateral do ticket (Zendesk Agent Workspace).
+ *
+ * - Lê as regras (JSON) das configurações do app.
+ * - Valida os campos enquanto o agente preenche e mostra o resultado na barra lateral.
+ * - No salvamento (ticket.save) bloqueia o envio se algum campo estiver fora do padrão.
+ * - Opcionalmente normaliza o valor (ex.: "R$ 1.500,50" -> "1500.50").
+ */
+(function () {
+  'use strict';
+
+  var client = ZAFClient.init();
+  var V = window.Validadores;
+
+  var regras = [];
+  var erroConfig = null;
+  var opcoes = { somenteAlterados: true, avisarAoDigitar: true };
+  var valoresIniciais = {}; // campo -> valor quando o ticket foi aberto/salvo
+  var ultimoAviso = {}; // campo -> último valor que gerou aviso (evita repetir toast)
+  var timers = {};
+
+  // ------------------------------------------------------------ util
+
+  function pathValor(id) { return 'ticket.customField:custom_field_' + id; }
+  function pathVisivel(id) { return 'ticketFields:custom_field_' + id + '.isVisible'; }
+
+  function normalizarValor(v) {
+    if (v === null || v === undefined) return '';
+    return String(v);
+  }
+
+  function escapar(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function nomeDaRegra(r) { return r.nome || ('Campo ' + r.campo); }
+
+  // Lê valor, visibilidade, formulário e status de uma só vez.
+  function lerTicket() {
+    var paths = ['ticket.form.id', 'ticket.status'];
+    regras.forEach(function (r) {
+      paths.push(pathValor(r.campo), pathVisivel(r.campo));
+    });
+    return client.get(paths).then(function (res) {
+      var erros = res.errors || {};
+      var campos = {};
+      regras.forEach(function (r) {
+        var visivel = !erros[pathVisivel(r.campo)] && res[pathVisivel(r.campo)] === true;
+        campos[r.campo] = {
+          presente: visivel,
+          valor: normalizarValor(res[pathValor(r.campo)])
+        };
+      });
+      return {
+        formulario: res['ticket.form.id'] ? String(res['ticket.form.id']) : '',
+        status: res['ticket.status'] || '',
+        campos: campos
+      };
+    });
+  }
+
+  // A regra vale para este formulário / status e o campo está visível?
+  function regraSeAplica(r, estado) {
+    if (!estado.campos[r.campo] || !estado.campos[r.campo].presente) return false;
+    if (r.formularios && r.formularios.length &&
+        r.formularios.map(String).indexOf(estado.formulario) < 0) return false;
+    if (r.status && r.status.length && r.status.indexOf(estado.status) < 0) return false;
+    return true;
+  }
+
+  function avaliar(estado) {
+    var lista = [];
+    regras.forEach(function (r) {
+      if (!regraSeAplica(r, estado)) return;
+      var valor = estado.campos[r.campo].valor;
+      var res = V.validar(valor, r);
+      var alterado = !(r.campo in valoresIniciais) || valoresIniciais[r.campo] !== valor;
+      lista.push({
+        regra: r,
+        valor: valor,
+        resultado: res,
+        // Valor antigo inválido (ex.: vindo de integração) só bloqueia se o agente mexer nele.
+        bloqueia: !res.ok && (alterado || !opcoes.somenteAlterados)
+      });
+    });
+    return lista;
+  }
+
+  // ------------------------------------------------------------ UI
+
+  function render(lista) {
+    var el = document.getElementById('app');
+    if (erroConfig) {
+      el.innerHTML = '<div class="resumo erro">Configuração inválida</div>' +
+        '<p class="config">' + escapar(erroConfig) + '</p>' +
+        '<p class="vazio">Nenhum campo está sendo bloqueado até a configuração ser corrigida.</p>';
+      return resize();
+    }
+    if (!lista.length) {
+      el.innerHTML = '<p class="vazio">Nenhum campo validado neste formulário.</p>';
+      return resize();
+    }
+    var bloqueios = lista.filter(function (i) { return i.bloqueia; }).length;
+    var avisos = lista.filter(function (i) { return !i.resultado.ok && !i.bloqueia; }).length;
+    var resumo = bloqueios
+      ? '<div class="resumo erro">✕ ' + bloqueios + (bloqueios > 1 ? ' campos' : ' campo') + ' fora do padrão</div>'
+      : avisos
+        ? '<div class="resumo aviso">! ' + avisos + ' valor(es) antigo(s) fora do padrão</div>'
+        : '<div class="resumo ok">✓ Campos no padrão</div>';
+
+    var itens = lista.map(function (i) {
+      var vazio = !i.valor.trim();
+      var cls = !i.resultado.ok ? 'erro' : vazio ? 'vazio' : 'ok';
+      var icone = !i.resultado.ok ? '✕' : vazio ? '–' : '✓';
+      var msg = !i.resultado.ok
+        ? '<div class="msg">' + escapar(i.resultado.erro) + (i.bloqueia ? '' : ' (valor antigo, não bloqueia)') + '</div>'
+        : '';
+      return '<li><span class="icone ' + cls + '">' + icone + '</span><div>' +
+        '<div class="nome">' + escapar(nomeDaRegra(i.regra)) + '</div>' + msg + '</div></li>';
+    }).join('');
+
+    el.innerHTML = resumo + '<ul>' + itens + '</ul>';
+    resize();
+  }
+
+  function resize() {
+    client.invoke('resize', { width: '100%', height: Math.max(60, document.body.scrollHeight + 8) + 'px' });
+  }
+
+  function atualizar() {
+    if (erroConfig) return Promise.resolve(render([]));
+    return lerTicket().then(function (estado) {
+      var lista = avaliar(estado);
+      render(lista);
+      return lista;
+    });
+  }
+
+  // ------------------------------------------------------------ eventos
+
+  // Aguarda o agente parar de digitar antes de avisar / formatar.
+  function aoMudarCampo(regra) {
+    clearTimeout(timers[regra.campo]);
+    timers[regra.campo] = setTimeout(function () {
+      atualizar().then(function (lista) {
+        var item = lista.filter(function (i) { return i.regra === regra; })[0];
+        if (!item) return;
+        if (!item.resultado.ok) {
+          if (opcoes.avisarAoDigitar && item.bloqueia && ultimoAviso[regra.campo] !== item.valor) {
+            ultimoAviso[regra.campo] = item.valor;
+            client.invoke('notify', nomeDaRegra(regra) + ': ' + item.resultado.erro, 'error');
+          }
+        } else if (regra.formatar && item.valor.trim() && item.resultado.valor !== item.valor) {
+          client.set(pathValor(regra.campo), item.resultado.valor);
+        }
+      });
+    }, 1200);
+  }
+
+  function aoSalvar() {
+    if (erroConfig || !regras.length) return true;
+    return lerTicket().then(function (estado) {
+      var lista = avaliar(estado);
+      render(lista);
+      var bloqueios = lista.filter(function (i) { return i.bloqueia; });
+      if (bloqueios.length) {
+        var msg = 'Corrija antes de salvar:\n' + bloqueios.map(function (i) {
+          return '• ' + nomeDaRegra(i.regra) + ': ' + i.resultado.erro;
+        }).join('\n');
+        return Promise.reject(msg);
+      }
+      // Grava os valores já normalizados (ex.: CEP só com dígitos).
+      var ajustes = {};
+      lista.forEach(function (i) {
+        // Só normaliza valores válidos; valor antigo inválido fica como está.
+        if (i.resultado.ok && i.regra.formatar && i.valor.trim() && i.resultado.valor !== i.valor) {
+          ajustes[pathValor(i.regra.campo)] = i.resultado.valor;
+        }
+      });
+      return Object.keys(ajustes).length ? client.set(ajustes).then(function () { return true; }) : true;
+    }, function (e) {
+      // Falha ao ler o ticket: não trava o agente por erro do próprio app.
+      console.error('[Validador de Campos] erro ao validar no salvamento', e);
+      return true;
+    });
+  }
+
+  function guardarValoresIniciais() {
+    if (erroConfig || !regras.length) return Promise.resolve();
+    return lerTicket().then(function (estado) {
+      valoresIniciais = {};
+      Object.keys(estado.campos).forEach(function (id) {
+        valoresIniciais[id] = estado.campos[id].valor;
+      });
+      ultimoAviso = {};
+    });
+  }
+
+  // ------------------------------------------------------------ início
+
+  client.metadata().then(function (meta) {
+    var s = meta.settings || {};
+    opcoes.somenteAlterados = s.somente_alterados !== false && s.somente_alterados !== 'false';
+    opcoes.avisarAoDigitar = s.avisar_ao_digitar !== false && s.avisar_ao_digitar !== 'false';
+    try {
+      regras = V.lerRegras(s.regras);
+    } catch (e) {
+      erroConfig = e.message;
+      regras = [];
+    }
+
+    regras.forEach(function (r) {
+      client.on('ticket.custom_field_' + r.campo + '.changed', function () { aoMudarCampo(r); });
+    });
+    client.on('ticket.form.id.changed', atualizar);
+    client.on('ticket.status.changed', atualizar);
+    client.on('ticket.save', aoSalvar);
+    client.on('ticket.submit.done', function () { guardarValoresIniciais().then(atualizar); });
+
+    return guardarValoresIniciais().then(atualizar);
+  }).catch(function (e) {
+    console.error('[Validador de Campos] erro ao iniciar', e);
+    erroConfig = 'Erro ao iniciar o app: ' + (e && e.message ? e.message : e);
+    render([]);
+  });
+})();

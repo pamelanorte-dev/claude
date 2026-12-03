@@ -1,0 +1,22 @@
+{
+  "app": {
+    "name": "Validador de Campos",
+    "short_description": "Valida formato de CEP, valor, CPF/CNPJ, telefone, pedido e SKU e bloqueia o salvamento do ticket quando estão fora do padrão.",
+    "long_description": "Valida os campos de ticket configurados enquanto o agente preenche e impede salvar o ticket com valores fora do padrão (letras em CEP, valor, pedido etc.).",
+    "installation_instructions": "Depois de instalar, abra o ícone do Validador de Campos na barra lateral do Zendesk (apenas admins) para criar as regras.",
+    "parameters": {
+      "regras": {
+        "label": "Regras de validação (JSON)",
+        "helpText": "Gerenciado pela tela de admin do app."
+      },
+      "somente_alterados": {
+        "label": "Bloquear só campos alterados pelo agente",
+        "helpText": "Valores antigos fora do padrão (ex.: vindos de integração) aparecem como aviso, mas só bloqueiam se o agente mexer no campo."
+      },
+      "avisar_ao_digitar": {
+        "label": "Avisar enquanto o agente digita",
+        "helpText": "Mostra uma notificação quando o agente para de digitar e o valor está fora do padrão."
+      }
+    }
+  }
+}
