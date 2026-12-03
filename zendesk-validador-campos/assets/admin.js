@@ -94,7 +94,6 @@
         res[1].forEach(function (c) { estado.camposPorId[String(c.id)] = c; });
         estado.formularios = res[2].sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR'); });
         estado.formularios.forEach(function (f) { estado.formsPorId[String(f.id)] = f; });
-        $('btn-nova').disabled = false;
         render();
       });
     }).catch(function (e) {
@@ -214,7 +213,8 @@
     var avisar = estado.configuracoes.avisar_ao_digitar !== false && estado.configuracoes.avisar_ao_digitar !== 'false';
 
     $('conteudo').innerHTML =
-      '<div class="barra"><input type="search" id="busca" placeholder="Buscar regra por campo, ID ou tipo…" value="' + esc(estado.busca) + '">' +
+      '<div class="barra"><button id="btn-nova" class="btn primario" data-acao="nova">+ Nova regra</button>' +
+      '<input type="search" id="busca" placeholder="Buscar regra por campo, ID ou tipo…" value="' + esc(estado.busca) + '">' +
       '<span class="dica">' + ativas + ' ativa(s) de ' + estado.regras.length + '</span></div>' +
       tabela +
       '<section class="config-geral"><h3>Configurações gerais</h3>' +
@@ -257,6 +257,7 @@
     else if (acao === 'excluir') excluir(i);
     else if (acao === 'fechar') fecharEditor();
     else if (acao === 'importar') importar();
+    else if (alvo.id === 'btn-nova') abrirEditor(-1);
   });
 
   document.addEventListener('change', function (ev) {
@@ -474,7 +475,6 @@
   $('tipo').addEventListener('change', function () { renderOpcoesTipo(regraDoFormulario()); avisoCampo(); testar(); });
   $('form-regra').addEventListener('input', function (ev) { if (ev.target.id !== 'busca-campo' && ev.target.id !== 'busca-form') testar(); });
   $('form-regra').addEventListener('change', testar);
-  $('btn-nova').addEventListener('click', function () { abrirEditor(-1); });
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('editor').hidden) fecharEditor(); });
 
   $('form-regra').addEventListener('submit', function (ev) {
