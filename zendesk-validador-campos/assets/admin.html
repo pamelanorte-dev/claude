@@ -42,6 +42,8 @@
             </div>
             <p class="dica" id="forms-selecionados"></p>
 
+            <p class="aviso info" id="info-solicitante" hidden>Esta regra verifica o <b>Solicitante</b> do ticket: ele precisa ser o cliente (usuário final). Se o agente deixar o próprio nome ou o de outro agente, o ticket não é salvo. Não é preciso marcar campos.</p>
+            <div id="bloco-campos">
             <label class="rotulo" for="busca-campo">Campos <span class="dica">marque um ou mais campos com a mesma validação</span></label>
             <div class="seletor">
               <input type="search" id="busca-campo" placeholder="Buscar campo por nome ou ID…">
@@ -49,6 +51,7 @@
             </div>
             <p class="dica" id="campos-selecionados"></p>
             <p class="aviso" id="aviso-campo" hidden></p>
+            </div>
           </section>
 
           <section class="cartao etapa">
@@ -92,7 +95,7 @@
             <p class="dica" id="exemplo-tipo"></p>
             <div id="opcoes-tipo"></div>
 
-            <div class="interruptores">
+            <div class="interruptores" id="interruptores-campo">
               <label class="interruptor"><input type="checkbox" id="obrigatorio"><span class="trilho"></span> Obrigatório</label>
               <label class="interruptor"><input type="checkbox" id="bloquearEnchimento" checked><span class="trilho"></span> Bloquear "-", "n/a", "x", "false" e similares</label>
               <label class="interruptor"><input type="checkbox" id="formatar" checked><span class="trilho"></span> Padronizar o valor ao salvar (ex.: tirar pontos e traços)</label>
@@ -105,7 +108,7 @@
             <input type="text" id="mensagem">
           </section>
 
-          <section class="cartao etapa teste">
+          <section class="cartao etapa teste" id="etapa-teste">
             <div class="etapa-titulo"><span class="numero">4</span><div><h3>Testar</h3><p>Digite um valor para ver se seria aceito</p></div></div>
             <input type="text" id="teste-valor" placeholder="Ex.: 01310-100">
             <div id="teste-resultado" class="resultado">O resultado aparece aqui.</div>

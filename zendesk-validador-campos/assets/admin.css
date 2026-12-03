@@ -214,3 +214,7 @@ details.secao textarea { min-height: 200px; font: 12px/1.45 ui-monospace, Menlo,
   .regra-acoes { grid-column: 2; }
   .grade { grid-template-columns: 1fr; }
 }
+
+/* Regra do solicitante */
+.aviso.info { background: var(--azul-claro); color: #1b4f7a; line-height: 1.5; }
+.pill.t-solicitante_cliente { background: #f3e8fd; color: #6b2fa3; }

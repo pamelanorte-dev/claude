@@ -175,7 +175,7 @@
       if (v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) return;
       limpa[k] = v;
     });
-    limpa.campos = (limpa.campos || []).map(Number);
+    limpa.campos = (limpa.campos || []).map(function (id) { return id === V.CAMPO_SOLICITANTE ? id : Number(id); });
     if (limpa.camposNumericos) limpa.camposNumericos = limpa.camposNumericos.map(Number);
     if (limpa.grupos) limpa.grupos = limpa.grupos.map(Number);
     else { delete limpa.gruposModo; delete limpa.grupoBase; }
@@ -189,6 +189,7 @@
   // ------------------------------------------------------------ lista de regras
 
   function nomeDoCampo(r, id) {
+    if (id === V.CAMPO_SOLICITANTE) return 'Solicitante do ticket';
     var c = estado.camposPorId[String(id)];
     return c ? c.title : ((r.nomes && r.nomes[String(id)]) || 'Campo ' + id);
   }
@@ -235,17 +236,18 @@
       var desc = V.descricoes[r.tipo] || { nome: r.tipo };
       var textoBusca = nomes.join(' ') + ' ' + r.campos.join(' ') + ' ' + desc.nome + ' ' + (r.mensagem || '');
       if (termo && textoBusca.toLowerCase().indexOf(termo) < 0) return '';
-      var faltando = r.campos.filter(function (id) { return !estado.camposPorId[String(id)]; });
+      var faltando = r.campos.filter(function (id) { return id !== V.CAMPO_SOLICITANTE && !estado.camposPorId[String(id)]; });
       var extras = [];
       if (r.obrigatorio) extras.push('obrigatório');
       if (r.mascara) extras.push('com máscara');
       if (r.prefixos && r.prefixos.length) extras.push('aceita ' + r.prefixos.join('/') + ' no início');
       if (r.minDigitos || r.maxDigitos) extras.push(r.minDigitos === r.maxDigitos ? r.minDigitos + ' dígitos' : (r.minDigitos || 0) + '–' + (r.maxDigitos || '∞') + ' dígitos');
-      if (r.bloquearEnchimento === false) extras.push('aceita "-"');
+      if (r.bloquearEnchimento === false && r.tipo !== 'solicitante_cliente') extras.push('aceita "-"');
+      if (r.somenteProprioAgente) extras.push('só quando é o próprio agente');
       var chipsCampos = r.campos.slice(0, 8).map(function (id, k) {
         var alerta = faltando.indexOf(id) >= 0;
         return '<span class="chip' + (alerta ? ' alerta' : '') + '" title="' + (alerta ? 'Campo não encontrado ou inativo' : '') + '">' +
-          esc(nomes[k]) + ' <span class="id">' + esc(id) + '</span></span>';
+          esc(nomes[k]) + (id === V.CAMPO_SOLICITANTE ? '' : ' <span class="id">' + esc(id) + '</span>') + '</span>';
       }).join('') + (r.campos.length > 8 ? '<span class="chip">+ ' + (r.campos.length - 8) + ' campos</span>' : '');
 
       return '<div class="regra' + (r.ativo === false ? ' inativa' : '') + '">' +
@@ -491,8 +493,18 @@
     minCaracteres: { tipo: 'number', rotulo: 'Mínimo de caracteres' },
     maxCaracteres: { tipo: 'number', rotulo: 'Máximo de caracteres' },
     padrao: { tipo: 'text', rotulo: 'Expressão regular', dica: 'Ex.: ^\\d{5}-\\d{3}$' },
-    flags: { tipo: 'text', rotulo: 'Flags', dica: 'Ex.: i (ignorar maiúsculas)' }
+    flags: { tipo: 'text', rotulo: 'Flags', dica: 'Ex.: i (ignorar maiúsculas)' },
+    somenteProprioAgente: { tipo: 'check', rotulo: 'Só bloquear quando o solicitante for o próprio agente que está salvando (outros agentes como solicitante são aceitos)' }
   };
+
+  // A regra do solicitante não usa lista de campos, enchimento, padronização nem teste de valor.
+  function ajustarParaTipo() {
+    var sol = $('tipo').value === 'solicitante_cliente';
+    $('bloco-campos').hidden = sol;
+    $('info-solicitante').hidden = !sol;
+    $('interruptores-campo').hidden = sol;
+    $('etapa-teste').hidden = sol;
+  }
 
   function preencherSelectTipo() {
     $('tipo').innerHTML = V.tipos.map(function (t) {
@@ -503,7 +515,9 @@
   function renderOpcoesTipo(regra) {
     var tipo = $('tipo').value;
     var desc = V.descricoes[tipo] || { opcoes: [] };
-    $('exemplo-tipo').textContent = 'Exemplo válido: ' + desc.exemplo;
+    $('exemplo-tipo').textContent = tipo === 'solicitante_cliente'
+      ? 'Bloqueia quando o solicitante for um agente ou administrador.'
+      : 'Exemplo válido: ' + desc.exemplo;
     var checks = '', campos = '';
     desc.opcoes.forEach(function (k) {
       var o = CAMPOS_OPCAO[k];
@@ -523,7 +537,9 @@
   }
 
   function atualizarPlaceholderMensagem() {
-    var padrao = V.mensagemPadrao($('tipo').value);
+    var padrao = $('tipo').value === 'solicitante_cliente'
+      ? 'O solicitante (Nome) é um agente. Troque pelo cliente (usuário final).'
+      : V.mensagemPadrao($('tipo').value);
     $('mensagem').placeholder = padrao ? 'Padrão: ' + padrao : 'Ex.: Informe o valor no formato correto.';
   }
 
@@ -534,6 +550,7 @@
       toast('A mensagem personalizada foi limpa porque o tipo mudou.');
     }
     estado.tipoAnterior = $('tipo').value;
+    ajustarParaTipo();
     renderOpcoesTipo(regraDoFormulario());
     avisoCampo();
     testar();
@@ -551,7 +568,7 @@
     $('tipo').value = regra.tipo || 'cep';
     estado.tipoAnterior = $('tipo').value;
     renderForms((regra.formularios || []).map(String));
-    renderCampos((regra.campos || []).map(String));
+    renderCampos((regra.campos || []).map(String).filter(function (id) { return id !== V.CAMPO_SOLICITANTE; }));
     marcarRadio('gruposModo', regra.gruposModo || 'somente');
     marcarRadio('grupoBase', regra.grupoBase || 'agente');
     marcarRadio('funcoesModo', regra.funcoesModo || 'somente');
@@ -561,6 +578,7 @@
     $('bloquearEnchimento').checked = regra.bloquearEnchimento !== false;
     $('formatar').checked = regra.formatar !== false;
     $('mensagem').value = regra.mensagem || '';
+    ajustarParaTipo();
     renderOpcoesTipo(regra);
     $('lista-status').innerHTML = STATUS.map(function (s) {
       return '<label><input type="checkbox" value="' + s[0] + '"' + ((regra.status || []).indexOf(s[0]) >= 0 ? ' checked' : '') + '><span>' + s[1] + '</span></label>';
@@ -604,6 +622,14 @@
       r.nomes[String(id)] = c.title;
       if (c.type === 'integer' || c.type === 'decimal') r.camposNumericos.push(id);
     });
+    if (r.tipo === 'solicitante_cliente') {
+      r.campos = [V.CAMPO_SOLICITANTE];
+      r.nomes = {};
+      r.camposNumericos = [];
+      r.formatar = false;
+      r.obrigatorio = undefined;
+      r.bloquearEnchimento = undefined;
+    }
     var semMascara = r.campos.length > 0 && r.camposNumericos.length === r.campos.length;
     if (estado.editando >= 0 && estado.regras[estado.editando].ativo === false) r.ativo = false;
     todos('#opcoes-tipo [data-opcao]').forEach(function (el) {

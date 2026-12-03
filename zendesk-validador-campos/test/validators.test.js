@@ -197,3 +197,20 @@ test('mensagem padrão por tipo', () => {
   assert.match(mensagemPadrao('pedido'), /pedido/);
   assert.strictEqual(mensagemPadrao('xpto'), '');
 });
+
+test('solicitante deve ser o cliente', () => {
+  const { validarSolicitante } = require('../assets/validators.js');
+  assert.ok(validarSolicitante({ id: 9, name: 'Maria', role: 'end-user' }, {}, 1).ok);
+  assert.ok(!validarSolicitante({ id: 2, name: 'Bruno', role: 'agent' }, {}, 1).ok);
+  assert.ok(!validarSolicitante({ id: 3, name: 'Chefe', role: 'admin' }, {}, 1).ok);
+  assert.match(validarSolicitante({ id: 1, name: 'Ana', role: 'agent' }, {}, 1).erro, /como você \(Ana\)/);
+  assert.ok(validarSolicitante({ id: 2, role: 'agent' }, { somenteProprioAgente: true }, 1).ok);
+  assert.ok(!validarSolicitante({ id: 1, role: 'agent' }, { somenteProprioAgente: true }, 1).ok);
+  assert.ok(validarSolicitante(null, {}, 1).ok, 'sem solicitante o próprio Zendesk cobra');
+  assert.strictEqual(validarSolicitante({ id: 2, role: 'agent' }, { mensagem: 'X' }, 1).erro, 'X');
+  // Regra salva sem campos vira o campo especial "solicitante" e nunca é padronizada.
+  const r = lerRegras(JSON.stringify([{ tipo: 'solicitante_cliente' }]));
+  assert.strictEqual(r.length, 1);
+  assert.strictEqual(r[0].campo, 'solicitante');
+  assert.strictEqual(r[0].formatar, false);
+});

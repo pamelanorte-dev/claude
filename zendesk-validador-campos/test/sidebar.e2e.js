@@ -44,6 +44,8 @@ window.ZAFClient = { init: function () { return {
   },
   request: function (o) {
     if (o.url === '/api/v2/users/me.json') return Promise.resolve({ user: window.__agente.user });
+    var u = o.url.match(/users\\/(\\d+)\\.json$/);
+    if (u && window.__usuarios && window.__usuarios[u[1]]) return Promise.resolve({ user: window.__usuarios[u[1]] });
     return Promise.reject({ statusText: 'inesperado' });
   },
   get: function (paths) {
@@ -54,6 +56,8 @@ window.ZAFClient = { init: function () { return {
       else if (p === 'ticket.assignee.group') res[p] = window.__ticket.grupo ? { id: window.__ticket.grupo } : null;
       else if (p === 'ticket.form.id') res[p] = window.__ticket.form;
       else if (p === 'ticket.status') res[p] = window.__ticket.status;
+      else if (p === 'ticket.requester') res[p] = window.__solicitante || null;
+      else if (p === 'currentUser.id') res[p] = 500;
       else {
         var id = p.match(/custom_field_(\\d+)/)[1];
         if (!(id in window.__visiveis)) { res.errors[p] = { message: 'not found' }; return; }
@@ -198,6 +202,47 @@ const PAI = '33462945946907';
   assert.strictEqual(await salvarCom({ funcoes: ['admin'] }, n1), 'salvou', 'regra só para admins');
   assert.strictEqual(await salvarCom({ grupos: [30], grupoBase: 'ticket' }, n1), 'bloqueou', 'grupo do ticket');
   assert.strictEqual(await salvarCom({ grupos: [30], grupoBase: 'ticket', gruposModo: 'exceto' }, n1), 'salvou');
+
+  // 7) Solicitante precisa ser o cliente.
+  async function salvarSolicitante(regra, solicitante, usuarios) {
+    const pg = await browser.newPage();
+    await pg.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+    await pg.addInitScript(mock);
+    await pg.addInitScript(({ regras, solicitante, usuarios }) => {
+      window.__settings = { regras };
+      window.__solicitante = solicitante;
+      window.__usuarios = usuarios;
+    }, { regras: JSON.stringify([Object.assign({ tipo: 'solicitante_cliente' }, regra)]), solicitante, usuarios: usuarios || {} });
+    await pg.goto('file://' + path.join(assets, 'iframe.html'));
+    await pg.waitForFunction(() => !/Carregando/.test(document.getElementById('app').textContent));
+    const r = await pg.evaluate(async () => {
+      try { await window.__handlers['ticket.save'][0](); return { ok: true, janelas: window.__janelas }; }
+      catch (e) { return { ok: false, msg: String(e), janelas: window.__janelas }; }
+    });
+    r.texto = await pg.textContent('#app');
+    await pg.close();
+    return r;
+  }
+  const eu = { id: 500, name: 'Ana Agente', email: 'ana@empresa.com', role: 'agent' };
+  const colega = { id: 501, name: 'Bruno Admin', email: 'bruno@empresa.com', role: 'admin' };
+  const cliente = { id: 900, name: 'Maria Cliente', email: 'maria@gmail.com', role: 'end-user' };
+  r = await salvarSolicitante({}, eu);
+  assert.ok(!r.ok, 'agente como solicitante deveria bloquear');
+  assert.match(r.msg, /Corrija o campo Solicitante: O solicitante está como você \(Ana Agente\)/);
+  const itemSol = JSON.parse(decodeURIComponent(r.janelas[0].url.split('#')[1]))[0];
+  assert.strictEqual(itemSol.nome, 'Solicitante');
+  assert.strictEqual(itemSol.valor, 'Ana Agente (ana@empresa.com)');
+  assert.match(r.texto, /Solicitante/);
+  assert.ok(!(await salvarSolicitante({}, colega)).ok, 'outro agente/admin também bloqueia');
+  assert.ok((await salvarSolicitante({}, cliente)).ok, 'cliente salva');
+  assert.ok((await salvarSolicitante({ somenteProprioAgente: true }, colega)).ok, 'opção: só o próprio agente');
+  assert.ok(!(await salvarSolicitante({ somenteProprioAgente: true }, eu)).ok);
+  // Sem a função no ticket, o app consulta o usuário.
+  assert.ok(!(await salvarSolicitante({}, { id: 501, name: 'Bruno' }, { 501: colega })).ok, 'busca função pela API');
+  assert.ok((await salvarSolicitante({}, { id: 900, name: 'Maria' }, { 900: cliente })).ok);
+  assert.ok((await salvarSolicitante({ funcoes: ['admin'] }, eu)).ok, 'condição de função vale para a regra do solicitante');
+  r = await salvarSolicitante({ mensagem: 'Coloque o cliente como solicitante!' }, eu);
+  assert.match(r.msg, /Coloque o cliente como solicitante!/);
 
   // 5) Configuração quebrada não trava o agente.
   const p2 = await browser.newPage();

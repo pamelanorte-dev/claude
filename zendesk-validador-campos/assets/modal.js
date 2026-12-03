@@ -53,7 +53,7 @@
       return '<li>' +
         '<div class="campo"><span class="num">' + (k + 1) + '.</span><span>' + esc(i.nome) + '</span></div>' +
         '<p class="erro">' + esc(i.erro) + '</p>' +
-        (valor ? '<p class="valor">Valor digitado: <code>' + destacar(valor, i) + '</code></p>' +
+        (valor ? '<p class="valor">' + (i.tipo === 'solicitante_cliente' ? 'Solicitante atual' : 'Valor digitado') + ': <code>' + destacar(valor, i) + '</code></p>' +
           (destacar(valor, i).indexOf('<mark>') >= 0 ? '<p class="legenda-letras">Em vermelho: letras que não podem estar neste campo.</p>' : '') : '') +
       '</li>';
     }).join('');

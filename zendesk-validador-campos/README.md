@@ -12,6 +12,7 @@ App privado para o Agent Workspace que **impede o agente de salvar o ticket** co
 Cada regra define:
 - **Um ou mais campos** com a mesma validação (ex.: todos os CEPs numa regra só) e, se quiser, **formulários** onde vale (vazio = todos)
 - **Tipo**: CEP, Valor (R$), Percentual, CPF, CNPJ, CPF ou CNPJ, Telefone, Número do pedido (com letra opcional no início, ex.: `R`), SKU e quantidade (`123456-1,987654321-2`), Somente números, E-mail, Texto, Expressão regular
+- **Solicitante deve ser o cliente**: tipo especial que bloqueia o salvamento quando o solicitante do ticket é um agente ou administrador (ex.: o agente deixou o próprio nome). Opção para bloquear só quando é o próprio agente que está salvando. Vale também para tickets antigos, e aceita as mesmas condições de formulário, grupo, função e status
 - **Obrigatório**, **status** em que vale (ex.: só ao Resolver), **mensagem personalizada**
 - **Quem é validado**: por **grupo** (do agente ou do ticket) e por **função** (Administrador, Agente ou funções personalizadas), no modo "só para estes" ou "todos, exceto estes". Ex.: liberar a Supervisão de uma regra
 - **Bloquear enchimento**: `-`, `--`, `.`, `n/a`, `x`, `false`, `null`, `sem`, `nenhum`… são recusados (ligado por padrão). Sem a informação, o agente deixa o campo vazio

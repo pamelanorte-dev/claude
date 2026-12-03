@@ -265,8 +265,33 @@
     numero: numero,
     email: email,
     texto: texto,
-    regex: regex
+    regex: regex,
+    // Não valida texto: o app do ticket usa validarSolicitante() com os dados do solicitante.
+    solicitante_cliente: function (v) { return ok(v); }
   };
+
+  var CAMPO_SOLICITANTE = 'solicitante';
+
+  /**
+   * O solicitante do ticket precisa ser o cliente (usuário final), não um agente.
+   *   solicitante = { id, name, email, role }  (role: 'end-user', 'agent', 'admin'…)
+   *   regra.somenteProprioAgente: só bloqueia quando o solicitante é o agente logado
+   *   agenteId: id do agente logado
+   */
+  function validarSolicitante(solicitante, regra, agenteId) {
+    if (!solicitante || !solicitante.id) {
+      return regra.obrigatorio ? erro(regra.mensagem || 'Informe o solicitante (o cliente).') : ok('');
+    }
+    var nome = solicitante.name || solicitante.email || ('Usuário ' + solicitante.id);
+    var papel = String(solicitante.role || '').toLowerCase().replace('_', '-');
+    var proprio = agenteId !== undefined && agenteId !== null && String(solicitante.id) === String(agenteId);
+    var bloqueia = regra.somenteProprioAgente ? proprio : (proprio || (papel !== '' && papel !== 'end-user'));
+    if (!bloqueia) return ok(nome);
+    if (regra.mensagem) return erro(regra.mensagem);
+    return erro(proprio
+      ? 'O solicitante está como você (' + nome + '). Troque pelo cliente (usuário final).'
+      : 'O solicitante (' + nome + ') é um agente. Troque pelo cliente (usuário final).');
+  }
 
   // Descrição de cada tipo, usada na tela de admin.
   var descricoes = {
@@ -282,7 +307,8 @@
     numero: { nome: 'Somente números', exemplo: '123456', opcoes: ['minDigitos', 'maxDigitos'] },
     email: { nome: 'E-mail', exemplo: 'cliente@email.com', opcoes: [] },
     texto: { nome: 'Texto (só bloqueia "-", "n/a"…)', exemplo: 'Qualquer texto', opcoes: ['minCaracteres', 'maxCaracteres'] },
-    regex: { nome: 'Expressão regular (avançado)', exemplo: '^[A-Z]{2}\\d{6}$', opcoes: ['padrao', 'flags'] }
+    regex: { nome: 'Expressão regular (avançado)', exemplo: '^[A-Z]{2}\\d{6}$', opcoes: ['padrao', 'flags'] },
+    solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante é um usuário final, não um agente', opcoes: ['somenteProprioAgente'] }
   };
 
   // Valores que agentes usam para "preencher por preencher".
@@ -346,11 +372,19 @@
       }
       delete r.campo;
       delete r.nome;
+      if (r.tipo === 'solicitante_cliente') r.campos = [CAMPO_SOLICITANTE];
       if (!Array.isArray(r.campos) || !r.campos.length) throw new Error('Regra #' + (i + 1) + ' sem campos.');
       r.campos = r.campos.map(String);
       if (!tipos[r.tipo]) throw new Error('Regra #' + (i + 1) + ' com tipo desconhecido: "' + r.tipo + '". Tipos: ' + Object.keys(tipos).join(', '));
       if (r.tipo === 'regex') {
         try { new RegExp(r.padrao, r.flags || ''); } catch (e) { throw new Error('Regra #' + (i + 1) + ': regex inválida.'); }
+      }
+      if (r.tipo === 'solicitante_cliente') {
+        // Regra do solicitante: não é um campo personalizado e não há valor para padronizar.
+        r.campos = [CAMPO_SOLICITANTE];
+        r.formatar = false;
+        delete r.nomes;
+        delete r.camposNumericos;
       }
       if (r.formatar === undefined) r.formatar = true;
     });
@@ -411,6 +445,8 @@
 
   return {
     validar: validar,
+    validarSolicitante: validarSolicitante,
+    CAMPO_SOLICITANTE: CAMPO_SOLICITANTE,
     lerRegras: lerRegras,
     aplicaAoContexto: aplicaAoContexto,
     mensagemPadrao: mensagemPadrao,

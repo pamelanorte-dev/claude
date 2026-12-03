@@ -68,18 +68,50 @@
     });
   }
 
-  function nomeDaRegra(r) { return rotulos[r.campo] || r.nome || ('Campo ' + r.campo); }
+  function ehSolicitante(r) { return r.tipo === 'solicitante_cliente'; }
+  function nomeDaRegra(r) { return ehSolicitante(r) ? 'Solicitante' : rotulos[r.campo] || r.nome || ('Campo ' + r.campo); }
+
+  // Função (end-user / agent / admin) de cada usuário, para quando o Zendesk não informa no ticket.
+  var papeis = {};
+  function completarSolicitante(sol) {
+    if (!sol || !sol.id || sol.role) return Promise.resolve(sol);
+    var id = String(sol.id);
+    if (!papeis[id]) {
+      papeis[id] = client.request({ url: '/api/v2/users/' + encodeURIComponent(id) + '.json', type: 'GET' })
+        .then(function (d) { return d && d.user ? d.user.role : ''; })
+        .catch(function () { delete papeis[id]; return ''; });
+    }
+    return papeis[id].then(function (role) { return Object.assign({}, sol, { role: role }); });
+  }
 
   // Lê valor, visibilidade, formulário e status de uma só vez.
   function lerTicket() {
     var paths = ['ticket.form.id', 'ticket.status', 'ticket.assignee.group'];
+    var usaSolicitante = regras.some(ehSolicitante);
+    if (usaSolicitante) paths.push('ticket.requester', 'currentUser.id');
     regras.forEach(function (r) {
+      if (ehSolicitante(r)) return;
       paths.push(pathValor(r.campo), pathVisivel(r.campo), pathRotulo(r.campo));
     });
     return client.get(paths).then(function (res) {
+      if (!usaSolicitante) return res;
+      return completarSolicitante(res['ticket.requester']).then(function (sol) {
+        res['ticket.requester'] = sol;
+        return res;
+      });
+    }).then(function (res) {
       var erros = res.errors || {};
       var campos = {};
+      if (usaSolicitante) {
+        var sol = res['ticket.requester'];
+        campos[V.CAMPO_SOLICITANTE] = {
+          presente: true,
+          valor: sol && sol.id ? (sol.name || '') + (sol.email ? ' (' + sol.email + ')' : '') : '',
+          solicitante: sol
+        };
+      }
       regras.forEach(function (r) {
+        if (ehSolicitante(r)) return;
         var visivel = !erros[pathVisivel(r.campo)] && res[pathVisivel(r.campo)] === true;
         if (res[pathRotulo(r.campo)]) {
           rotulos[r.campo] = String(res[pathRotulo(r.campo)]).replace(MARCA_RE, '').replace(/\*$/, '').trim();
@@ -94,7 +126,8 @@
         grupoTicket: grupo && grupo.id ? String(grupo.id) : '',
         formulario: res['ticket.form.id'] ? String(res['ticket.form.id']) : '',
         status: res['ticket.status'] || '',
-        campos: campos
+        campos: campos,
+        agenteId: res['currentUser.id']
       };
     });
   }
@@ -115,6 +148,12 @@
     regras.forEach(function (r) {
       if (!regraSeAplica(r, estado)) return;
       var valor = estado.campos[r.campo].valor;
+      if (ehSolicitante(r)) {
+        // Solicitante errado sempre bloqueia, mesmo em ticket antigo: o ticket tem que ficar no nome do cliente.
+        var rs = V.validarSolicitante(estado.campos[r.campo].solicitante, r, estado.agenteId);
+        lista.push({ regra: r, valor: valor, resultado: rs, bloqueia: !rs.ok });
+        return;
+      }
       var res = V.validar(valor, r);
       var alterado = !(r.campo in valoresIniciais) || valoresIniciais[r.campo] !== valor;
       lista.push({
@@ -307,8 +346,13 @@
     }
 
     regras.forEach(function (r) {
+      if (ehSolicitante(r)) return;
       client.on('ticket.custom_field_' + r.campo + '.changed', function () { aoMudarCampo(r); });
     });
+    if (regras.some(ehSolicitante)) {
+      client.on('ticket.requester.id.changed', atualizar);
+      client.on('ticket.requester.changed', atualizar);
+    }
     client.on('ticket.form.id.changed', atualizar);
     client.on('ticket.status.changed', atualizar);
     client.on('ticket.assignee.changed', atualizar);

@@ -177,6 +177,28 @@ async function abrir(browser, antes) {
   assert.strictEqual(salvo[0].gruposModo, undefined);
   assert.strictEqual(salvo[0].funcoes, undefined);
 
+  // Regra do solicitante: sem lista de campos nem teste; vale "exceto Administrador".
+  await page.click('#btn-nova');
+  await page.selectOption('#tipo', 'solicitante_cliente');
+  assert.ok(await page.isHidden('#bloco-campos'), 'lista de campos some');
+  assert.ok(await page.isVisible('#info-solicitante'));
+  assert.ok(await page.isHidden('#etapa-teste'));
+  await page.click('label:has(input[name=funcoesModo][value=exceto])');
+  await page.check('#lista-funcoes input[value="admin"]');
+  if (pastaPrints) await page.screenshot({ path: path.join(pastaPrints, 'admin-solicitante.png'), fullPage: true });
+  await page.click('#btn-salvar-regra');
+  await page.waitForSelector('#editor', { state: 'hidden' });
+  salvo = JSON.parse(await page.evaluate(() => window.__instalacao.settings.regras));
+  assert.deepStrictEqual(salvo[3], { campos: ['solicitante'], tipo: 'solicitante_cliente', formatar: false, funcoes: ['admin'], funcoesModo: 'exceto' });
+  assert.match(await page.textContent('.regra:nth-child(4)'), /Solicitante deve ser o cliente.*Solicitante do ticket/);
+  // Editar de novo continua sem campos e trocar para CEP não deixa "solicitante" marcado.
+  await page.click('.regra:nth-child(4) [data-acao="editar"]');
+  assert.ok(await page.isHidden('#bloco-campos'));
+  await page.selectOption('#tipo', 'cep');
+  assert.ok(await page.isVisible('#bloco-campos'));
+  assert.deepStrictEqual(await page.$$eval('#lista-campos input:checked', (os) => os.length), 0);
+  await page.click('footer [data-acao="fechar"]');
+
   // Desativa a primeira regra.
   await page.click('.regra:first-child .toggle span');
   await page.waitForFunction(() => JSON.parse(window.__instalacao.settings.regras)[0].ativo === false);
@@ -189,7 +211,7 @@ async function abrir(browser, antes) {
   assert.match(await page.textContent('.toast'), /Outra pessoa alterou/);
 
   // As regras salvas pela tela são lidas pelo app do ticket (uma por campo).
-  assert.strictEqual(lerRegras(JSON.stringify(salvo)).length, 4);
+  assert.strictEqual(lerRegras(JSON.stringify(salvo)).length, 5);
 
   await browser.close();
   console.log('OK - tela de admin passou em todos os cenários');
