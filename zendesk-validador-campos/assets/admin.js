@@ -643,6 +643,8 @@
     maxCaracteres: { tipo: 'number', rotulo: 'Máximo de caracteres' },
     padrao: { tipo: 'text', rotulo: 'Expressão regular', dica: 'Ex.: ^\\d{5}-\\d{3}$' },
     flags: { tipo: 'text', rotulo: 'Flags', dica: 'Ex.: i (ignorar maiúsculas)' },
+    maxDigitosAgencia: { tipo: 'number', rotulo: 'Máximo de números na agência', dica: 'Agência + dígito. Vazio = 5, como no site.' },
+    maxDigitosConta: { tipo: 'number', rotulo: 'Máximo de números na conta', dica: 'Conta + dígito. Vazio = 13, como no site.' },
     somenteProprioAgente: { tipo: 'check', rotulo: 'Só bloquear quando o solicitante for o próprio agente que está salvando (outros agentes como solicitante são aceitos)' }
   };
 
@@ -1033,7 +1035,7 @@
     if (!ehNegocio() && $('tipo').value === 'dados_bancarios') {
       var b = $('teste-banco-codigo').value, a = $('teste-agencia').value, c = $('teste-conta').value;
       if (!b && !a && !c) { saida.className = 'resultado'; saida.textContent = 'O resultado aparece aqui.'; return; }
-      var rb = V.validarBanco(b, a, c);
+      var rb = V.validarBanco(b, a, c, regraDoFormulario());
       var nomes = { banco: 'Banco', agencia: 'Agência', conta: 'Conta' };
       var cfg = V.BANCOS[V.codigoDoBanco(b)];
       saida.className = 'resultado ' + (rb.ok ? 'ok' : 'erro');

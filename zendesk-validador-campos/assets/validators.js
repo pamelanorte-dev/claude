@@ -400,7 +400,13 @@
    * Agência e conta vêm como o agente digita (dígito colado no fim; traço e espaço são ignorados).
    * Devolve { ok: true } ou { ok: false, campo: 'banco'|'agencia'|'conta', erro }.
    */
-  function validarBanco(valorBanco, valorAgencia, valorConta) {
+  // Limites do formulário do site: agência até 5 números (4 + dígito), conta até 13 (conta + dígito).
+  var MAX_AGENCIA = 5, MAX_CONTA = 13;
+
+  function validarBanco(valorBanco, valorAgencia, valorConta, opcoes) {
+    var op = opcoes || {};
+    var maxAg = Number(op.maxDigitosAgencia) || MAX_AGENCIA;
+    var maxConta = Number(op.maxDigitosConta) || MAX_CONTA;
     var banco = codigoDoBanco(valorBanco);
     var agL = limparNumeroBancario(valorAgencia);
     var contaL = limparNumeroBancario(valorConta);
@@ -409,6 +415,12 @@
     if (!contaL.valor) return { ok: false, campo: 'conta', erro: MSG_BANCO.obrigatorio };
     if (!agL.valido) return { ok: false, campo: 'agencia', erro: 'Use só números na agência, com o dígito colado no fim (ex.: 12345).' };
     if (!contaL.valido) return { ok: false, campo: 'conta', erro: 'Use só números na conta, com o dígito colado no fim (ex.: 123455).' };
+    if (agL.valor.length > maxAg) {
+      return { ok: false, campo: 'agencia', erro: 'A agência tem no máximo ' + maxAg + ' números (agência + dígito). Confira se não digitou a conta no lugar da agência.' };
+    }
+    if (contaL.valor.length > maxConta) {
+      return { ok: false, campo: 'conta', erro: 'A conta tem no máximo ' + maxConta + ' números (conta + dígito).' };
+    }
     var a = agL.valor, c = contaL.valor;
     var bb = banco === '001';
     var ag = bb ? (a.length > 4 ? a.slice(0, -1) : a) : a.slice(0, 4);
@@ -536,7 +548,7 @@
     texto: { nome: 'Texto (só bloqueia "-", "n/a"…)', exemplo: 'Qualquer texto', opcoes: ['minCaracteres', 'maxCaracteres'] },
     regex: { nome: 'Expressão regular (avançado)', exemplo: '^[A-Z]{2}\\d{6}$', opcoes: ['padrao', 'flags'] },
     solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante é um usuário final, não um agente', opcoes: ['somenteProprioAgente'] },
-    dados_bancarios: { nome: 'Dados bancários (banco, agência e conta)', exemplo: 'Banco 001, agência 12343, conta 123455', opcoes: [] },
+    dados_bancarios: { nome: 'Dados bancários (banco, agência e conta)', exemplo: 'Banco 001, agência 12343, conta 123455', opcoes: ['maxDigitosAgencia', 'maxDigitosConta'] },
     bloqueio: { nome: 'Regra de negócio', exemplo: 'bloqueia o envio quando as condições acontecem', opcoes: [] }
   };
 

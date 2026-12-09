@@ -200,7 +200,7 @@
         var ids = r.camposBanco;
         var vals = [ids.banco, ids.agencia, ids.conta].map(function (id) { return estado.campos[id] ? estado.campos[id].valor : ''; });
         var algum = vals.some(function (v) { return v.trim(); });
-        var rb = (algum || r.obrigatorio) ? V.validarBanco(vals[0], vals[1], vals[2]) : { ok: true };
+        var rb = (algum || r.obrigatorio) ? V.validarBanco(vals[0], vals[1], vals[2], r) : { ok: true };
         // Válido: agência e conta podem ser padronizadas como o site (ex.: Itaú 4560 -> 00456-0).
         var padronizado = rb.ok && algum && (r.papel === 'agencia' || r.papel === 'conta') ? rb[r.papel] : valor;
         var resBanco = !rb.ok && rb.campo === r.papel ? { ok: false, erro: r.mensagem || rb.erro } : { ok: true, valor: padronizado };

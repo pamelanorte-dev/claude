@@ -313,6 +313,12 @@ test('dados bancários: casos de teste do site', () => {
   assert.deepStrictEqual(V.validarBanco('', '1234', '1').campo, 'banco');
   assert.deepStrictEqual(V.validarBanco('341', '', '1').erro, 'Campo obrigatório');
   assert.strictEqual(V.codigoDoBanco('ticket_field_banco_001'), '001');
+  // Limites do site: agência até 5 números, conta até 13 (configuráveis na regra).
+  assert.deepStrictEqual(V.validarBanco('237', '123456-0', '123456-0'),
+    { ok: false, campo: 'agencia', erro: 'A agência tem no máximo 5 números (agência + dígito). Confira se não digitou a conta no lugar da agência.' });
+  assert.strictEqual(V.validarBanco('260', '1234', '12345678901234').erro, 'A conta tem no máximo 13 números (conta + dígito).');
+  assert.strictEqual(V.validarBanco('260', '1234', '1234567890123').ok, true);
+  assert.strictEqual(V.validarBanco('260', '1234', '12345678', { maxDigitosConta: 6 }).erro, 'A conta tem no máximo 6 números (conta + dígito).');
   // Formato padronizado: só números, dígito colado no fim, zeros à esquerda como o site.
   const p = (b, a, c) => { const r = V.validarBanco(b, a, c); return [r.agencia, r.conta]; };
   assert.deepStrictEqual(p('341', '1234', '4560'), ['1234', '004560']);

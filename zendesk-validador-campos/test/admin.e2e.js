@@ -327,6 +327,17 @@ async function abrir(browser, antes) {
   await neg.fill('#teste-conta', '4560');
   assert.strictEqual(await neg.textContent('#teste-resultado'), '✓ Aceito (Itaú) — será gravado como agência "1234" e conta "004560"');
   assert.match(await neg.textContent('#rotulo-formatar'), /Padronizar como o site/);
+  // Limite de números da agência (padrão 5, como no site).
+  await neg.fill('#teste-banco-codigo', '237');
+  await neg.fill('#teste-agencia', '123456-0');
+  await neg.fill('#teste-conta', '123456-0');
+  assert.match(await neg.textContent('#teste-resultado'), /^✕ Bloqueado — Agência: A agência tem no máximo 5 números/);
+  await neg.fill('#opcoes-tipo [data-opcao=maxDigitosAgencia]', '7');
+  assert.match(await neg.textContent('#teste-resultado'), /Dígito da agência não corresponde/);
+  await neg.fill('#opcoes-tipo [data-opcao=maxDigitosAgencia]', '');
+  await neg.fill('#teste-banco-codigo', '341');
+  await neg.fill('#teste-agencia', '1234');
+  await neg.fill('#teste-conta', '4560');
   if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-banco.png'), fullPage: true });
   await neg.click('#btn-salvar-regra');
   await neg.waitForSelector('#editor', { state: 'hidden' });
