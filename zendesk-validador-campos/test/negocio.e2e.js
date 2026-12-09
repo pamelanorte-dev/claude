@@ -183,7 +183,14 @@ const regras = [
   await mudar(CONTA, '12345-1');
   r = await salvar();
   assert.ok(r.ok, 'Itaú com dígito certo deveria passar: ' + r.msg);
-  assert.strictEqual(await page.evaluate((id) => window.__campos[id], CONTA), '12345-1', 'dados bancários não são reformatados');
+  assert.strictEqual(await page.evaluate((id) => window.__campos[id], CONTA), '123451', 'traço removido');
+  // Padroniza como o site: zeros à esquerda e dígito colado; agência e banco ficam como estão.
+  await mudar(CONTA, '4560');
+  r = await salvar();
+  assert.ok(r.ok);
+  assert.strictEqual(await page.evaluate((id) => window.__campos[id], CONTA), '004560');
+  assert.strictEqual(await page.evaluate((id) => window.__campos[id], AGENCIA), '1234');
+  assert.strictEqual(await page.evaluate((id) => window.__campos[id], BANCO), 'ticket_field_banco_341');
 
   // Banco do Brasil com agência sem dígito: erro na agência; janela mostra o código do banco, não a tag.
   await mudar(BANCO, 'ticket_field_banco_001');

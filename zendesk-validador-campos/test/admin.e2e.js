@@ -324,12 +324,15 @@ async function abrir(browser, antes) {
   assert.strictEqual(await neg.textContent('#teste-resultado'), '✕ Bloqueado — Conta: Dígito da conta não corresponde ao número da conta/agência preenchido');
   await neg.fill('#teste-conta', '123451');
   assert.strictEqual(await neg.textContent('#teste-resultado'), '✓ Aceito (Itaú)');
+  await neg.fill('#teste-conta', '4560');
+  assert.strictEqual(await neg.textContent('#teste-resultado'), '✓ Aceito (Itaú) — será gravado como agência "1234" e conta "004560"');
+  assert.match(await neg.textContent('#rotulo-formatar'), /Padronizar como o site/);
   if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-banco.png'), fullPage: true });
   await neg.click('#btn-salvar-regra');
   await neg.waitForSelector('#editor', { state: 'hidden' });
   salvoNeg = await lerSalvo(neg);
   assert.deepStrictEqual(salvoNeg[2], {
-    campos: [35050138234907, 34955599429659, 34957059245083], tipo: 'dados_bancarios', formatar: false,
+    campos: [35050138234907, 34955599429659, 34957059245083], tipo: 'dados_bancarios', formatar: true,
     nomes: { 35050138234907: 'Banco', 34955599429659: 'Agência / Dígito', 34957059245083: 'Conta Corrente / Dígito' }
   });
   assert.match(await neg.textContent('.regra:nth-child(3)'), /Banco: Banco.*Agência: Agência \/ Dígito.*Conta: Conta Corrente \/ Dígito/);

@@ -662,7 +662,9 @@
     $('bloco-tipo').hidden = negocio;
     $('interruptores-campo').hidden = sol || negocio;
     $('bloquearEnchimento').closest('label').hidden = banco;
-    $('formatar').closest('label').hidden = banco;
+    $('rotulo-formatar').textContent = banco
+      ? 'Padronizar como o site ao salvar: só números, dígito colado no fim e zeros à esquerda (ex.: Itaú conta 4560 → 004560)'
+      : 'Padronizar o valor ao salvar (ex.: tirar pontos e traços)';
     $('etapa-teste').hidden = sol || negocio;
     $('teste-valor').hidden = banco;
     $('teste-banco').hidden = !banco;
@@ -1002,7 +1004,6 @@
       r.nomes = {};
       r.campos.forEach(function (id) { var f = estado.camposPorId[String(id)]; if (f) r.nomes[String(id)] = f.title; });
       r.camposNumericos = [];
-      r.formatar = false;
       r.bloquearEnchimento = undefined;
     }
     if (r.tipo === 'solicitante_cliente') {
@@ -1037,7 +1038,8 @@
       var cfg = V.BANCOS[V.codigoDoBanco(b)];
       saida.className = 'resultado ' + (rb.ok ? 'ok' : 'erro');
       saida.textContent = rb.ok
-        ? '✓ Aceito' + (cfg ? ' (' + cfg.nome + ')' : ' (banco sem regra própria: só confere o formato)')
+        ? '✓ Aceito' + (cfg ? ' (' + cfg.nome + ')' : ' (banco sem regra própria: só confere o formato)') +
+          ($('formatar').checked && (rb.agencia !== a || rb.conta !== c) ? ' — será gravado como agência "' + rb.agencia + '" e conta "' + rb.conta + '"' : '')
         : '✕ Bloqueado — ' + nomes[rb.campo] + ': ' + ($('mensagem').value.trim() || rb.erro);
       return;
     }

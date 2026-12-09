@@ -313,6 +313,16 @@ test('dados bancários: casos de teste do site', () => {
   assert.deepStrictEqual(V.validarBanco('', '1234', '1').campo, 'banco');
   assert.deepStrictEqual(V.validarBanco('341', '', '1').erro, 'Campo obrigatório');
   assert.strictEqual(V.codigoDoBanco('ticket_field_banco_001'), '001');
+  // Formato padronizado: só números, dígito colado no fim, zeros à esquerda como o site.
+  const p = (b, a, c) => { const r = V.validarBanco(b, a, c); return [r.agencia, r.conta]; };
+  assert.deepStrictEqual(p('341', '1234', '4560'), ['1234', '004560']);
+  assert.deepStrictEqual(p('001', '1234-3', '12348-0'), ['12343', '000123480']);
+  assert.deepStrictEqual(p('237', '12343', '1234560'), ['12343', '01234560']);
+  assert.deepStrictEqual(p('033', '1234', '12345678-9'), ['1234', '123456789']);
+  assert.deepStrictEqual(p('260', '12345', '12345678'), ['12345', '12345678']);
+  // Padronizar de novo não muda nada (a integração separa igual ao site).
+  assert.deepStrictEqual(p('341', '1234', '004560'), ['1234', '004560']);
+  assert.deepStrictEqual(p('001', '12343', '000123480'), ['12343', '000123480']);
   assert.strictEqual(V.codigoDoBanco('1'), '001');
   assert.strictEqual(V.codigoDoBanco('237 - BCO BRADESCO S.A.'), '237');
 });
@@ -354,7 +364,7 @@ test('regra de negócio: condições e leitura', () => {
   // Dados bancários: três campos, com o papel de cada um.
   const banco = V.lerRegras(JSON.stringify([{ id: 'b', tipo: 'dados_bancarios', campos: [1, 2, 3] }]));
   assert.deepStrictEqual(banco.map((r) => r.papel), ['banco', 'agencia', 'conta']);
-  assert.strictEqual(banco[0].formatar, false);
+  assert.strictEqual(banco[0].formatar, true);
   assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'dados_bancarios', campos: [1, 2] }])), /banco, agência e conta/);
 });
 

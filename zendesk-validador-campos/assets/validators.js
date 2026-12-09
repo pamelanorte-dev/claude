@@ -416,13 +416,17 @@
     var conta = c.slice(0, -1);
     var digConta = c.slice(-1);
     if (PADDING[banco] && conta.length < PADDING[banco]) conta = (new Array(PADDING[banco] + 1).join('0') + conta).slice(-PADDING[banco]);
+    // Formato gravado quando "padronizar" está ligado: o mesmo que o formulário do site aceita (só números,
+    // dígito colado no fim), com os zeros à esquerda que o site completa (BB 8, Bradesco 7, Itaú 5).
+    // Separar de novo esse valor dá o mesmo resultado, então a integração lê igual ao site.
+    var aceito = { ok: true, agencia: ag + digAg, conta: conta + digConta };
     var erros = errosBancarios(banco, ag, digAg, conta, digConta);
-    if (!erros.length) return { ok: true };
+    if (!erros.length) return aceito;
     if (!bb) return { ok: false, campo: erros[erros.length - 1].campo, erro: erros[erros.length - 1].erro };
     // Banco do Brasil: o "X" é digitado como 0. Segunda tentativa trocando todo dígito 0 por X.
     if (digAg === '0' || digConta === '0') {
       var segunda = errosBancarios(banco, ag, digAg === '0' ? 'X' : digAg, conta, digConta === '0' ? 'X' : digConta);
-      if (!segunda.length) return { ok: true };
+      if (!segunda.length) return aceito;
     }
     return { ok: false, campo: erros[0].campo, erro: erros[0].erro };
   }
@@ -621,7 +625,6 @@
       } else if (!Array.isArray(r.campos) || !r.campos.length) throw new Error('Regra #' + (i + 1) + ' sem campos.');
       if (r.tipo === 'dados_bancarios') {
         if (r.campos.length !== 3) throw new Error('Regra #' + (i + 1) + ': escolha os campos de banco, agência e conta.');
-        r.formatar = false;
         delete r.camposNumericos;
       }
       r.campos = r.campos.map(String);
