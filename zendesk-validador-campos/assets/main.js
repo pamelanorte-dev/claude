@@ -70,7 +70,18 @@
   }
 
   function ehSolicitante(r) { return r.tipo === 'solicitante_cliente'; }
-  function nomeDaRegra(r) { return ehSolicitante(r) ? 'Solicitante' : rotulos[r.campo] || r.nome || ('Campo ' + r.campo); }
+  function ehBloqueio(r) { return r.tipo === 'bloqueio'; }
+  function ehBanco(r) { return r.tipo === 'dados_bancarios'; }
+  function nomeDaRegra(r) {
+    if (ehSolicitante(r)) return 'Solicitante';
+    if (ehBloqueio(r)) return r.nomeRegra || 'Regra de negócio';
+    return rotulos[r.campo] || r.nome || ('Campo ' + r.campo);
+  }
+  function usaCanal() {
+    return regras.some(function (r) {
+      return ehBloqueio(r) && (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_CANAL; });
+    });
+  }
 
   // Função (end-user / agent / admin) de cada usuário, para quando o Zendesk não informa no ticket.
   var papeis = {};
@@ -90,11 +101,22 @@
     var paths = ['ticket.form.id', 'ticket.status', 'ticket.assignee.group', 'ticket.id'];
     var usaSolicitante = regras.some(ehSolicitante);
     if (usaSolicitante) paths.push('ticket.requester', 'currentUser.id');
+    var condicao = {};
     regras.forEach(function (r) {
       if (ehSolicitante(r)) return;
+      if (ehBloqueio(r)) {
+        r.camposCondicao.forEach(function (id) { if (!condicao[id]) { condicao[id] = true; paths.push(pathValor(id)); } });
+        return;
+      }
       paths.push(pathValor(r.campo), pathVisivel(r.campo), pathRotulo(r.campo));
     });
-    return client.get(paths).then(function (res) {
+    // Canal de origem do ticket: lido à parte, porque uma falha nele não pode impedir o resto.
+    var lerVia = usaCanal()
+      ? client.get('ticket.via').then(function (r) { return r['ticket.via']; }).catch(function () { return null; })
+      : Promise.resolve(null);
+    return Promise.all([client.get(paths), lerVia]).then(function (duplo) {
+      var res = duplo[0];
+      res.__via = duplo[1];
       if (!usaSolicitante) return res;
       return completarSolicitante(res['ticket.requester']).then(function (sol) {
         res['ticket.requester'] = sol;
@@ -111,8 +133,12 @@
           solicitante: sol
         };
       }
+      var brutos = {};
+      Object.keys(condicao).forEach(function (id) { brutos[id] = res[pathValor(id)]; });
       regras.forEach(function (r) {
         if (ehSolicitante(r)) return;
+        if (ehBloqueio(r)) { campos[r.campo] = { presente: true, valor: '' }; return; }
+        brutos[r.campo] = res[pathValor(r.campo)];
         var visivel = !erros[pathVisivel(r.campo)] && res[pathVisivel(r.campo)] === true;
         if (res[pathRotulo(r.campo)]) {
           rotulos[r.campo] = String(res[pathRotulo(r.campo)]).replace(MARCA_RE, '').replace(/\*$/, '').trim();
@@ -130,6 +156,8 @@
         formulario: res['ticket.form.id'] ? String(res['ticket.form.id']) : '',
         status: res['ticket.status'] || '',
         campos: campos,
+        brutos: brutos,
+        canal: V.canalDoTicket(!res['ticket.id'], res.__via),
         agenteId: res['currentUser.id']
       };
     });
@@ -155,6 +183,25 @@
         // Solicitante errado sempre bloqueia, mesmo em ticket antigo: o ticket tem que ficar no nome do cliente.
         var rs = V.validarSolicitante(estado.campos[r.campo].solicitante, r, estado.agenteId);
         lista.push({ regra: r, valor: valor, resultado: rs, bloqueia: !rs.ok });
+        return;
+      }
+      if (ehBloqueio(r)) {
+        // Regra de negócio: a situação descrita acontece -> bloqueia sempre (não depende de o agente ter mexido).
+        var acontece = V.condicoesAtendidas(r, estado.brutos, estado.canal);
+        lista.push({ regra: r, valor: '', resultado: acontece ? { ok: false, erro: r.mensagem } : { ok: true, valor: '' }, bloqueia: acontece });
+        return;
+      }
+      if (ehBanco(r)) {
+        var ids = r.camposBanco;
+        var vals = [ids.banco, ids.agencia, ids.conta].map(function (id) { return estado.campos[id] ? estado.campos[id].valor : ''; });
+        var algum = vals.some(function (v) { return v.trim(); });
+        var rb = (algum || r.obrigatorio) ? V.validarBanco(vals[0], vals[1], vals[2]) : { ok: true };
+        var resBanco = !rb.ok && rb.campo === r.papel ? { ok: false, erro: r.mensagem || rb.erro } : { ok: true, valor: valor };
+        var mexeu = [ids.banco, ids.agencia, ids.conta].some(function (id) {
+          var v = estado.campos[id] ? estado.campos[id].valor : '';
+          return !(id in valoresIniciais) || valoresIniciais[id] !== v;
+        });
+        lista.push({ regra: r, valor: valor, resultado: resBanco, bloqueia: !resBanco.ok && (mexeu || !opcoes.somenteAlterados) });
         return;
       }
       var res = V.validar(valor, r);
@@ -202,8 +249,11 @@
     }
     var bloqueios = lista.filter(function (i) { return i.bloqueia; }).length;
     var avisos = lista.filter(function (i) { return !i.resultado.ok && !i.bloqueia; }).length;
+    var soCampos = !lista.some(function (i) { return i.bloqueia && ehBloqueio(i.regra); });
     var resumo = bloqueios
-      ? '<div class="resumo erro">✕ ' + bloqueios + (bloqueios > 1 ? ' campos' : ' campo') + ' fora do padrão</div>'
+      ? '<div class="resumo erro">✕ ' + bloqueios + (soCampos
+        ? (bloqueios > 1 ? ' campos' : ' campo') + ' fora do padrão'
+        : (bloqueios > 1 ? ' pendências' : ' pendência') + ' impedem o envio').replace(' pendência impedem', ' pendência impede') + '</div>'
       : avisos
         ? '<div class="resumo aviso">! ' + avisos + ' valor(es) antigo(s) fora do padrão</div>'
         : '<div class="resumo ok">✓ Campos no padrão</div>';
@@ -240,16 +290,22 @@
   // ------------------------------------------------------------ eventos
 
   // Aguarda o agente parar de digitar antes de avisar / formatar.
-  function aoMudarCampo(regra) {
-    clearTimeout(timers[regra.campo]);
-    timers[regra.campo] = setTimeout(function () {
+  function aoMudarCampo(regra, idMudou) {
+    var chave = regra.campo + '|' + (idMudou || '');
+    clearTimeout(timers[chave]);
+    timers[chave] = setTimeout(function () {
       atualizar().then(function (lista) {
         var item = lista.filter(function (i) { return i.regra === regra; })[0];
+        if (ehBanco(regra)) {
+          // Banco, agência e conta são conferidos juntos: o erro pode estar em outro dos três campos.
+          item = lista.filter(function (i) { return i.regra.regraId === regra.regraId && !i.resultado.ok; })[0] || item;
+        }
         if (!item) return;
+        if (item.resultado.ok) delete ultimoAviso[item.regra.campo];
         if (!item.resultado.ok) {
-          if (opcoes.avisarAoDigitar && item.bloqueia && ultimoAviso[regra.campo] !== item.valor) {
-            ultimoAviso[regra.campo] = item.valor;
-            client.invoke('notify', nomeDaRegra(regra) + ': ' + item.resultado.erro, 'error');
+          if (opcoes.avisarAoDigitar && item.bloqueia && ultimoAviso[item.regra.campo] !== item.valor) {
+            ultimoAviso[item.regra.campo] = item.valor;
+            client.invoke('notify', nomeDaRegra(item.regra) + ': ' + item.resultado.erro, 'error');
           }
         } else if (regra.formatar && item.valor.trim() && item.resultado.valor !== item.valor) {
           client.set(pathValor(regra.campo), item.resultado.valor);
@@ -270,8 +326,9 @@
         registrarBloqueios(bloqueios, estado);
         var nomes = bloqueios.map(function (i) { return nomeDaRegra(i.regra); });
         var msg = bloqueios.length === 1
-          ? 'Ticket não salvo. Corrija o campo ' + nomes[0] + ': ' + bloqueios[0].resultado.erro
-          : 'Ticket não salvo. ' + bloqueios.length + ' campos fora do padrão: ' + nomes.join(', ') + '. Veja os detalhes na janela aberta.';
+          ? (ehBloqueio(bloqueios[0].regra) ? 'Ticket não salvo. ' : 'Ticket não salvo. Corrija o campo ' + nomes[0] + ': ') + bloqueios[0].resultado.erro
+          : 'Ticket não salvo. ' + bloqueios.length + (bloqueios.some(function (i) { return ehBloqueio(i.regra); }) ? ' pendências: ' : ' campos fora do padrão: ') +
+            nomes.join(', ') + '. Veja os detalhes na janela aberta.';
         return Promise.reject(msg);
       }
       // Grava os valores já normalizados (ex.: CEP só com dígitos).
@@ -340,12 +397,12 @@
 
   function registrarBloqueios(bloqueios, estado) {
     return registrar(bloqueios.map(function (i) {
-      var sol = i.regra.tipo === 'solicitante_cliente';
+      var sol = i.regra.tipo === 'solicitante_cliente' || ehBloqueio(i.regra);
       return {
         evento: 'bloqueio',
         regra_id: i.regra.regraId,
         regra_tipo: i.regra.tipo,
-        campo_id: String(i.regra.campo),
+        campo_id: ehBloqueio(i.regra) ? 'regra' : String(i.regra.campo),
         campo_nome: nomeDaRegra(i.regra),
         erro: i.resultado.erro,
         formato: sol ? '' : V.formatoDoValor(i.valor),
@@ -361,7 +418,8 @@
   function abrirJanelaDeErros(bloqueios) {
     var itens = bloqueios.map(function (i) {
       return {
-        nome: nomeDaRegra(i.regra), erro: i.resultado.erro, valor: String(i.valor).slice(0, 80),
+        nome: nomeDaRegra(i.regra), erro: i.resultado.erro,
+        valor: String(ehBanco(i.regra) && i.regra.papel === 'banco' ? V.codigoDoBanco(i.valor) : i.valor).slice(0, 80),
         tipo: i.regra.tipo, prefixos: i.regra.prefixos
       };
     });
@@ -439,7 +497,10 @@
 
     regras.forEach(function (r) {
       if (ehSolicitante(r)) return;
-      client.on('ticket.custom_field_' + r.campo + '.changed', function () { aoMudarCampo(r); });
+      var ids = ehBloqueio(r) ? r.camposCondicao : [r.campo];
+      ids.forEach(function (id) {
+        client.on('ticket.custom_field_' + id + '.changed', function () { aoMudarCampo(r, id); });
+      });
     });
     if (regras.some(ehSolicitante)) {
       client.on('ticket.requester.id.changed', atualizar);

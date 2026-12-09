@@ -16,6 +16,9 @@
   ];
   var TIPOS_DE_CAMPO = ['text', 'textarea', 'integer', 'decimal', 'regexp'];
   var NOMES_TIPO_CAMPO = { text: 'Texto', textarea: 'Multilinha', integer: 'Numérico', decimal: 'Decimal', regexp: 'Regex' };
+  // Campos que podem entrar nas condições de uma regra de negócio.
+  var TIPOS_CONDICAO = ['tagger', 'multiselect', 'checkbox', 'text', 'textarea', 'integer', 'decimal', 'regexp', 'date'];
+  var NOMES_TIPO_CONDICAO = { tagger: 'Lista suspensa', multiselect: 'Múltipla escolha', checkbox: 'Caixa de seleção', date: 'Data' };
   var FUNCOES_PADRAO = [{ id: 'admin', nome: 'Administrador' }, { id: 'agent', nome: 'Agente' }];
 
   var ICONES = {
@@ -45,7 +48,8 @@
     aba: 'regras',
     formsTodos: {},
     editando: null, // índice da regra em edição, ou -1 para nova
-    tipoAnterior: null
+    tipoAnterior: null,
+    condicoes: [] // condições da regra de negócio em edição: [{ campo, op, valores, busca }]
   };
 
   // ------------------------------------------------------------ util
@@ -209,6 +213,33 @@
     var c = estado.camposPorId[String(id)];
     return c ? c.title : ((r.nomes && r.nomes[String(id)]) || 'Campo ' + id);
   }
+  // Como a regra aparece em listas e no Painel.
+  function nomesDaRegra(r) {
+    if (r.tipo === 'bloqueio') return [r.nomeRegra || 'Regra de negócio'];
+    return (r.campos || []).map(function (id) { return nomeDoCampo(r, id); });
+  }
+
+  // ---- texto das condições de uma regra de negócio
+  var NOMES_OP = { igual: 'é', diferente: 'não é', vazio: 'está vazio', preenchido: 'está preenchido', contem: 'contém' };
+  function nomeDoCanal(v) { var c = V.CANAIS.filter(function (x) { return x[0] === v; })[0]; return c ? c[1] : v; }
+  function nomeDaOpcao(campoId, valor) {
+    if (String(campoId) === V.CAMPO_CANAL) return nomeDoCanal(valor);
+    var c = estado.camposPorId[String(campoId)];
+    var o = c && (c.custom_field_options || []).filter(function (x) { return String(x.value) === String(valor); })[0];
+    return o ? o.name : valor;
+  }
+  function descreverCondicao(c, html) {
+    var e = html ? esc : function (x) { return x; };
+    var nome = String(c.campo) === V.CAMPO_CANAL ? 'Canal do ticket' : nomeDoCampo({}, c.campo);
+    var campo = estado.camposPorId[String(c.campo)];
+    var op = NOMES_OP[c.op] || c.op;
+    if (campo && campo.type === 'checkbox') op = c.op === 'vazio' ? 'está desmarcado' : c.op === 'preenchido' ? 'está marcado' : op;
+    var valores = (c.valores || []).map(function (v) { return nomeDaOpcao(c.campo, v); });
+    var txt = (html ? '<b>' + e(nome) + '</b> ' : nome + ' ') + op;
+    if (valores.length) txt += ' ' + (html ? '<b>' : '"') + e(resumirNomes(valores, 3).replace(/, /g, ' ou ')) + (html ? '</b>' : '"');
+    return txt;
+  }
+
   function nomeDoGrupo(id) { var g = estado.gruposPorId[String(id)]; return g ? g.name : 'Grupo ' + id; }
   function nomeDaFuncao(id) { var f = estado.funcoesPorId[String(id)]; return f ? f.nome : String(id); }
   function nomeDoForm(id) { var f = estado.formsPorId[String(id)]; return f ? f.name : 'Formulário ' + id; }
@@ -286,12 +317,18 @@
     var termo = estado.busca.trim().toLowerCase();
     var ativas = estado.regras.filter(function (r) { return r.ativo !== false; });
     var camposProtegidos = {};
-    ativas.forEach(function (r) { r.campos.forEach(function (id) { camposProtegidos[id] = true; }); });
+    ativas.forEach(function (r) {
+      if (r.tipo === 'bloqueio') return;
+      r.campos.forEach(function (id) { camposProtegidos[id] = true; });
+    });
 
     var itens = estado.regras.map(function (r, i) {
+      var negocio = r.tipo === 'bloqueio';
+      var banco = r.tipo === 'dados_bancarios';
       var nomes = r.campos.map(function (id) { return nomeDoCampo(r, id); });
       var desc = V.descricoes[r.tipo] || { nome: r.tipo };
-      var textoBusca = nomes.join(' ') + ' ' + r.campos.join(' ') + ' ' + desc.nome + ' ' + (r.mensagem || '');
+      var textoBusca = nomes.join(' ') + ' ' + r.campos.join(' ') + ' ' + desc.nome + ' ' + (r.mensagem || '') + ' ' +
+        (negocio ? (r.nomeRegra || '') + ' ' + (r.condicoes || []).map(function (c) { return descreverCondicao(c, false); }).join(' ') : '');
       if (termo && textoBusca.toLowerCase().indexOf(termo) < 0) return '';
       var faltando = r.campos.filter(function (id) { return id !== V.CAMPO_SOLICITANTE && !estado.camposPorId[String(id)]; });
       var extras = [];
@@ -301,18 +338,24 @@
       if (r.minDigitos || r.maxDigitos) extras.push(r.minDigitos === r.maxDigitos ? r.minDigitos + ' dígitos' : (r.minDigitos || 0) + '–' + (r.maxDigitos || '∞') + ' dígitos');
       if (r.bloquearEnchimento === false && r.tipo !== 'solicitante_cliente') extras.push('aceita "-"');
       if (r.somenteProprioAgente) extras.push('só quando é o próprio agente');
-      var chipsCampos = r.campos.slice(0, 8).map(function (id, k) {
-        var alerta = faltando.indexOf(id) >= 0;
-        return '<span class="chip' + (alerta ? ' alerta' : '') + '" title="' + (alerta ? 'Campo não encontrado ou inativo' : '') + '">' +
-          esc(nomes[k]) + (id === V.CAMPO_SOLICITANTE ? '' : ' <span class="id">' + esc(id) + '</span>') + '</span>';
-      }).join('') + (r.campos.length > 8 ? '<span class="chip">+ ' + (r.campos.length - 8) + ' campos</span>' : '');
+      var PAPEIS = ['Banco: ', 'Agência: ', 'Conta: '];
+      var chipsCampos = negocio
+        ? '<div class="nome-negocio">' + esc(r.nomeRegra || 'Regra de negócio') + '</div>' +
+          '<div class="resumo-condicoes">Bloqueia quando ' + ((r.condicoes || []).length
+            ? (r.condicoes || []).map(function (c) { return descreverCondicao(c, true); }).join(' <span class="e">e</span> ')
+            : 'o ticket é salvo no status escolhido') + '</div>'
+        : r.campos.slice(0, 8).map(function (id, k) {
+          var alerta = faltando.indexOf(id) >= 0;
+          return '<span class="chip' + (alerta ? ' alerta' : '') + '" title="' + (alerta ? 'Campo não encontrado ou inativo' : '') + '">' +
+            (banco ? PAPEIS[k] || '' : '') + esc(nomes[k]) + (id === V.CAMPO_SOLICITANTE ? '' : ' <span class="id">' + esc(id) + '</span>') + '</span>';
+        }).join('') + (r.campos.length > 8 ? '<span class="chip">+ ' + (r.campos.length - 8) + ' campos</span>' : '');
 
       return '<div class="regra' + (r.ativo === false ? ' inativa' : '') + '">' +
         '<label class="toggle" title="' + (r.ativo === false ? 'Ativar' : 'Desativar') + ' regra"><input type="checkbox" data-acao="ativar" data-i="' + i + '"' +
           (r.ativo === false ? '' : ' checked') + '><span></span></label>' +
         '<div class="regra-corpo">' +
           '<div class="regra-topo"><span class="pill t-' + esc(r.tipo) + '">' + esc(desc.nome) + '</span>' +
-            (r.campos.length > 1 ? '<span class="extras">' + r.campos.length + ' campos</span>' : '') +
+            (r.campos.length > 1 && !negocio && !banco ? '<span class="extras">' + r.campos.length + ' campos</span>' : '') +
             (extras.length ? '<span class="extras">· ' + esc(extras.join(' · ')) + '</span>' : '') +
             (r.ativo === false ? '<span class="extras">· desativada</span>' : '') +
             (probPorRegra[i] ? '<button type="button" class="selo-problema' + (probPorRegra[i].erro ? ' erro' : '') + '" data-acao="ir-saude">' +
@@ -417,6 +460,15 @@
     else if (acao === 'fechar') fecharEditor();
     else if (acao === 'importar') importar();
     else if (acao === 'ir-saude') irPara('saude');
+    else if (acao === 'add-condicao') {
+      estado.condicoes.push({ campo: '', op: 'igual', valores: [], busca: '' });
+      renderCondicoes();
+      var sels = todos('#condicoes select[data-c=campo]');
+      if (sels.length) sels[sels.length - 1].focus();
+    } else if (acao === 'rem-condicao') {
+      estado.condicoes.splice(Number(alvo.getAttribute('data-k')), 1);
+      renderCondicoes();
+    }
     else if (acao === 'usar-solicitante') {
       $('busca-campo').value = '';
       $('tipo').value = 'solicitante_cliente';
@@ -594,17 +646,199 @@
     somenteProprioAgente: { tipo: 'check', rotulo: 'Só bloquear quando o solicitante for o próprio agente que está salvando (outros agentes como solicitante são aceitos)' }
   };
 
-  // A regra do solicitante não usa lista de campos, enchimento, padronização nem teste de valor.
+  function ehNegocio() { return valorRadio('modoRegra') === 'negocio'; }
+
+  // Mostra só as partes do editor que valem para o tipo escolhido.
+  // Solicitante: sem lista de campos. Dados bancários: três campos fixos. Regra de negócio: condições + mensagem.
   function ajustarParaTipo() {
-    var sol = $('tipo').value === 'solicitante_cliente';
-    $('bloco-campos').hidden = sol;
+    var negocio = ehNegocio();
+    var tipo = $('tipo').value;
+    var sol = !negocio && tipo === 'solicitante_cliente';
+    var banco = !negocio && tipo === 'dados_bancarios';
+    $('bloco-campos').hidden = sol || banco || negocio;
     $('info-solicitante').hidden = !sol;
-    $('interruptores-campo').hidden = sol;
-    $('etapa-teste').hidden = sol;
+    $('bloco-banco').hidden = !banco;
+    $('bloco-negocio').hidden = !negocio;
+    $('bloco-tipo').hidden = negocio;
+    $('interruptores-campo').hidden = sol || negocio;
+    $('bloquearEnchimento').closest('label').hidden = banco;
+    $('formatar').closest('label').hidden = banco;
+    $('etapa-teste').hidden = sol || negocio;
+    $('teste-valor').hidden = banco;
+    $('teste-banco').hidden = !banco;
+    $('etapa1-titulo').textContent = negocio ? 'Situação' : 'Campos';
+    $('etapa1-sub').textContent = negocio ? 'Em quais formulários e em qual situação o envio é bloqueado'
+      : banco ? 'Onde ficam banco, agência e conta' : 'Quais campos recebem esta validação';
+    $('etapa3-titulo').textContent = negocio ? 'Bloqueio' : 'Validação';
+    $('etapa3-sub').textContent = negocio ? 'Quando bloquear e o que o agente vê' : 'O formato aceito e quando validar';
+    $('rotulo-status').textContent = negocio ? 'Bloquear quando o ticket for salvo como' : 'Só validar quando o ticket for salvo como';
+    $('dica-mensagem').textContent = negocio ? 'obrigatória — aparece na janela de erro' : 'opcional — vazio usa a mensagem padrão abaixo';
   }
 
+  function aoTrocarModo() {
+    if (ehNegocio() && !estado.condicoes.length) estado.condicoes.push({ campo: '', op: 'igual', valores: [], busca: '' });
+    ajustarParaTipo();
+    renderCondicoes();
+    atualizarPlaceholderMensagem();
+    testar();
+  }
+
+  // ------------------------------------------------------------ editor: dados bancários
+
+  function preencherSelectsBanco(campos) {
+    var ativos = estado.campos.concat(Object.keys(estado.camposPorId).map(function (id) { return estado.camposPorId[id]; })
+      .filter(function (c) { return c.active && c.type === 'tagger'; })).sort(porNome);
+    function opcoes(tipos, selecionado, padrao) {
+      var lista = ativos.filter(function (c) { return tipos.indexOf(c.type) >= 0; });
+      var escolhido = selecionado ? String(selecionado) : '';
+      if (!escolhido && padrao) {
+        var achado = lista.filter(function (c) { return padrao.test(c.title); })[0];
+        if (achado) escolhido = String(achado.id);
+      }
+      return '<option value="">Escolha o campo…</option>' + lista.map(function (c) {
+        return '<option value="' + c.id + '"' + (String(c.id) === escolhido ? ' selected' : '') + '>' + esc(c.title) + ' · ' + c.id + '</option>';
+      }).join('');
+    }
+    var c = campos || [];
+    $('banco-campo').innerHTML = opcoes(['tagger', 'text', 'integer'], c[0], /^banco$/i);
+    $('agencia-campo').innerHTML = opcoes(TIPOS_DE_CAMPO, c[1], /ag[eê]ncia/i);
+    $('conta-campo').innerHTML = opcoes(TIPOS_DE_CAMPO, c[2], /^conta( corrente)?\b/i);
+  }
+
+  // ------------------------------------------------------------ editor: condições da regra de negócio
+
+  function precisaValor(op) { return op === 'igual' || op === 'diferente' || op === 'contem'; }
+
+  function opsPara(campoId) {
+    if (campoId === V.CAMPO_CANAL) return [['igual', 'é'], ['diferente', 'não é']];
+    var c = estado.camposPorId[String(campoId)];
+    var t = c ? c.type : 'text';
+    if (t === 'checkbox') return [['preenchido', 'está marcado'], ['vazio', 'está desmarcado']];
+    if (t === 'tagger' || t === 'multiselect') {
+      return [['igual', 'é um destes'], ['diferente', 'não é nenhum destes'], ['vazio', 'está vazio'], ['preenchido', 'está preenchido']];
+    }
+    return [['vazio', 'está vazio'], ['preenchido', 'está preenchido'], ['contem', 'contém'], ['igual', 'é igual a'], ['diferente', 'é diferente de']];
+  }
+
+  var cacheCamposCondicao = null;
+  function camposParaCondicao() {
+    if (!cacheCamposCondicao) {
+      cacheCamposCondicao = Object.keys(estado.camposPorId).map(function (id) { return estado.camposPorId[id]; })
+        .filter(function (c) { return c.active && TIPOS_CONDICAO.indexOf(c.type) >= 0; }).sort(porNome);
+    }
+    return cacheCamposCondicao;
+  }
+
+  function opcoesDaCondicao(c) {
+    if (c.campo === V.CAMPO_CANAL) return V.CANAIS.map(function (x) { return { value: x[0], name: x[1] }; });
+    var campo = estado.camposPorId[String(c.campo)];
+    return (campo && campo.custom_field_options) || [];
+  }
+
+  function htmlValoresCondicao(c, k) {
+    if (!c.campo || !precisaValor(c.op)) return '';
+    var campo = estado.camposPorId[String(c.campo)];
+    var lista = c.campo === V.CAMPO_CANAL || (campo && (campo.type === 'tagger' || campo.type === 'multiselect'));
+    if (!lista) {
+      return '<input type="text" data-c="texto" data-k="' + k + '" value="' + esc((c.valores || []).join('; ')) + '" placeholder="' +
+        (c.op === 'contem' ? 'Ex.: atrasad' : 'Valor') + ' — separe vários com ;">';
+    }
+    var opcoes = opcoesDaCondicao(c);
+    var termo = (c.busca || '').trim().toLowerCase();
+    var marcados = opcoes.filter(function (o) { return c.valores.indexOf(String(o.value)) >= 0; });
+    var outros = opcoes.filter(function (o) {
+      return c.valores.indexOf(String(o.value)) < 0 && (!termo || o.name.toLowerCase().indexOf(termo) >= 0);
+    });
+    var perdidos = c.valores.filter(function (v) { return !opcoes.some(function (o) { return String(o.value) === v; }); });
+    function linha(nome, valor, marcado) {
+      return '<label><input type="checkbox" data-c="valor" data-k="' + k + '" value="' + esc(valor) + '"' + (marcado ? ' checked' : '') + '><span>' + esc(nome) + '</span></label>';
+    }
+    return '<div class="seletor">' +
+      (opcoes.length > 8 ? '<input type="search" data-c="busca" data-k="' + k + '" placeholder="Buscar opção…" value="' + esc(c.busca || '') + '">' : '') +
+      '<div class="opcoes" data-c="lista" data-k="' + k + '">' +
+        perdidos.map(function (v) { return linha(v + ' (opção não existe mais)', v, true); }).join('') +
+        marcados.map(function (o) { return linha(o.name, String(o.value), true); }).join('') +
+        outros.slice(0, 200).map(function (o) { return linha(o.name, String(o.value), false); }).join('') +
+        (outros.length > 200 ? '<p class="dica">Mostrando 200 de ' + outros.length + '. Use a busca.</p>' : '') +
+      '</div></div>' +
+      '<p class="cond-escolhidas" data-c="escolhidas" data-k="' + k + '">' + escolhidasTexto(c) + '</p>';
+  }
+  function escolhidasTexto(c) {
+    if (!c.valores.length) return 'Marque uma ou mais opções.';
+    return c.valores.length === 1 ? '1 opção marcada' : c.valores.length + ' opções marcadas (vale qualquer uma delas)';
+  }
+
+  function renderCondicoes() {
+    var campos = camposParaCondicao();
+    $('condicoes').innerHTML = estado.condicoes.map(function (c, k) {
+      var ops = c.campo ? opsPara(c.campo) : [];
+      return '<div class="condicao" data-k="' + k + '">' +
+        '<div class="cond-linha">' +
+          '<span class="cond-e">' + (k ? 'e' : 'se') + '</span>' +
+          '<select data-c="campo" data-k="' + k + '" aria-label="Campo da condição ' + (k + 1) + '">' +
+            '<option value="">Escolha o campo…</option>' +
+            '<option value="' + V.CAMPO_CANAL + '"' + (c.campo === V.CAMPO_CANAL ? ' selected' : '') + '>Canal do ticket (por onde chegou)</option>' +
+            '<optgroup label="Campos do ticket">' + campos.map(function (f) {
+              return '<option value="' + f.id + '"' + (String(f.id) === String(c.campo) ? ' selected' : '') + '>' +
+                esc(f.title) + ' · ' + esc(NOMES_TIPO_CONDICAO[f.type] || NOMES_TIPO_CAMPO[f.type] || f.type) + '</option>';
+            }).join('') + '</optgroup>' +
+          '</select>' +
+          '<select data-c="op" data-k="' + k + '" aria-label="Operador da condição ' + (k + 1) + '"' + (c.campo ? '' : ' disabled') + '>' +
+            ops.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === c.op ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+          '</select>' +
+          '<button type="button" class="btn link perigo" data-acao="rem-condicao" data-k="' + k + '">Remover</button>' +
+        '</div>' +
+        '<div class="cond-valores" data-c="valores" data-k="' + k + '">' + htmlValoresCondicao(c, k) + '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderListaValores(k) {
+    var c = estado.condicoes[k];
+    var alvo = document.querySelector('#condicoes [data-c=lista][data-k="' + k + '"]');
+    if (!alvo) return;
+    var temp = document.createElement('div');
+    temp.innerHTML = htmlValoresCondicao(c, k);
+    alvo.innerHTML = temp.querySelector('[data-c=lista]').innerHTML;
+  }
+
+  $('condicoes').addEventListener('change', function (ev) {
+    var el = ev.target;
+    var k = Number(el.getAttribute('data-k'));
+    var c = estado.condicoes[k];
+    if (!c) return;
+    var tipo = el.getAttribute('data-c');
+    if (tipo === 'campo') {
+      c.campo = el.value;
+      c.op = c.campo ? opsPara(c.campo)[0][0] : 'igual';
+      c.valores = [];
+      c.busca = '';
+      renderCondicoes();
+    } else if (tipo === 'op') {
+      c.op = el.value;
+      if (!precisaValor(c.op)) c.valores = [];
+      document.querySelector('#condicoes [data-c=valores][data-k="' + k + '"]').innerHTML = htmlValoresCondicao(c, k);
+    } else if (tipo === 'valor') {
+      var i = c.valores.indexOf(el.value);
+      if (el.checked && i < 0) c.valores.push(el.value);
+      if (!el.checked && i >= 0) c.valores.splice(i, 1);
+      var t = document.querySelector('#condicoes [data-c=escolhidas][data-k="' + k + '"]');
+      if (t) t.textContent = escolhidasTexto(c);
+    }
+  });
+  $('condicoes').addEventListener('input', function (ev) {
+    var el = ev.target;
+    var k = Number(el.getAttribute('data-k'));
+    var c = estado.condicoes[k];
+    if (!c) return;
+    if (el.getAttribute('data-c') === 'busca') { c.busca = el.value; renderListaValores(k); }
+    if (el.getAttribute('data-c') === 'texto') {
+      c.valores = el.value.split(';').map(function (x) { return x.trim(); }).filter(Boolean);
+    }
+  });
+
   function preencherSelectTipo() {
-    $('tipo').innerHTML = V.tipos.map(function (t) {
+    $('tipo').innerHTML = V.tipos.filter(function (t) { return t !== 'bloqueio'; }).map(function (t) {
       return '<option value="' + t + '">' + esc((V.descricoes[t] || { nome: t }).nome) + '</option>';
     }).join('');
   }
@@ -634,6 +868,14 @@
   }
 
   function atualizarPlaceholderMensagem() {
+    if (ehNegocio()) {
+      $('mensagem').placeholder = 'Ex.: Entrega atrasada não pode ficar Em espera. Abra a tratativa com a transportadora.';
+      return;
+    }
+    if ($('tipo').value === 'dados_bancarios') {
+      $('mensagem').placeholder = 'Padrão: a mesma mensagem do site (ex.: Dígito da conta corrente inválido)';
+      return;
+    }
     var padrao = $('tipo').value === 'solicitante_cliente'
       ? 'O solicitante (Nome) é um agente. Troque pelo cliente (usuário final).'
       : V.mensagemPadrao($('tipo').value);
@@ -662,7 +904,17 @@
     $('erro-form').textContent = '';
     ['busca-form', 'busca-campo', 'busca-grupo', 'teste-valor'].forEach(function (id) { $(id).value = ''; });
     preencherSelectTipo();
-    $('tipo').value = regra.tipo || 'cep';
+    var negocio = regra.tipo === 'bloqueio';
+    marcarRadio('modoRegra', negocio ? 'negocio' : 'preenchimento');
+    $('nome-regra').value = regra.nomeRegra || '';
+    estado.condicoes = (regra.condicoes || []).map(function (c) {
+      return { campo: String(c.campo), op: c.op, valores: (c.valores || []).map(String), busca: '' };
+    });
+    if (negocio && !estado.condicoes.length) estado.condicoes.push({ campo: '', op: 'igual', valores: [], busca: '' });
+    renderCondicoes();
+    preencherSelectsBanco(regra.tipo === 'dados_bancarios' ? regra.campos : null);
+    ['teste-banco-codigo', 'teste-agencia', 'teste-conta'].forEach(function (id) { $(id).value = ''; });
+    $('tipo').value = negocio ? 'cep' : (regra.tipo || 'cep');
     estado.tipoAnterior = $('tipo').value;
     renderForms((regra.formularios || []).map(String));
     renderCampos((regra.campos || []).map(String).filter(function (id) { return id !== V.CAMPO_SOLICITANTE; }));
@@ -722,6 +974,37 @@
       r.nomes[String(id)] = c.title;
       if (c.type === 'integer' || c.type === 'decimal') r.camposNumericos.push(id);
     });
+    if (ehNegocio()) {
+      r.tipo = 'bloqueio';
+      r.nomeRegra = $('nome-regra').value.trim();
+      r.condicoes = estado.condicoes.filter(function (c) { return c.campo; }).map(function (c) {
+        var o = { campo: c.campo === V.CAMPO_CANAL ? c.campo : Number(c.campo), op: c.op };
+        if (precisaValor(c.op)) o.valores = c.valores.slice();
+        return o;
+      });
+      r.campos = [];
+      r.nomes = {};
+      r.condicoes.forEach(function (c) {
+        if (c.campo === V.CAMPO_CANAL || r.campos.indexOf(c.campo) >= 0) return;
+        r.campos.push(c.campo);
+        var f = estado.camposPorId[String(c.campo)];
+        if (f) r.nomes[String(c.campo)] = f.title;
+      });
+      r.camposNumericos = [];
+      r.formatar = false;
+      r.obrigatorio = undefined;
+      r.bloquearEnchimento = undefined;
+      if (estado.editando >= 0 && estado.regras[estado.editando].ativo === false) r.ativo = false;
+      return r;
+    }
+    if (r.tipo === 'dados_bancarios') {
+      r.campos = [$('banco-campo').value, $('agencia-campo').value, $('conta-campo').value].filter(Boolean).map(Number);
+      r.nomes = {};
+      r.campos.forEach(function (id) { var f = estado.camposPorId[String(id)]; if (f) r.nomes[String(id)] = f.title; });
+      r.camposNumericos = [];
+      r.formatar = false;
+      r.bloquearEnchimento = undefined;
+    }
     if (r.tipo === 'solicitante_cliente') {
       r.campos = [V.CAMPO_SOLICITANTE];
       r.nomes = {};
@@ -746,6 +1029,18 @@
 
   function testar() {
     var saida = $('teste-resultado');
+    if (!ehNegocio() && $('tipo').value === 'dados_bancarios') {
+      var b = $('teste-banco-codigo').value, a = $('teste-agencia').value, c = $('teste-conta').value;
+      if (!b && !a && !c) { saida.className = 'resultado'; saida.textContent = 'O resultado aparece aqui.'; return; }
+      var rb = V.validarBanco(b, a, c);
+      var nomes = { banco: 'Banco', agencia: 'Agência', conta: 'Conta' };
+      var cfg = V.BANCOS[V.codigoDoBanco(b)];
+      saida.className = 'resultado ' + (rb.ok ? 'ok' : 'erro');
+      saida.textContent = rb.ok
+        ? '✓ Aceito' + (cfg ? ' (' + cfg.nome + ')' : ' (banco sem regra própria: só confere o formato)')
+        : '✕ Bloqueado — ' + nomes[rb.campo] + ': ' + ($('mensagem').value.trim() || rb.erro);
+      return;
+    }
     var valor = $('teste-valor').value;
     if (!valor) { saida.className = 'resultado'; saida.textContent = 'O resultado aparece aqui.'; return; }
     try {
@@ -773,6 +1068,7 @@
     el.addEventListener('change', contadorQuem);
   });
   $('tipo').addEventListener('change', aoTrocarTipo);
+  todos('input[name=modoRegra]').forEach(function (el) { el.addEventListener('change', aoTrocarModo); });
   $('form-regra').addEventListener('input', function (ev) {
     if (['busca-campo', 'busca-form', 'busca-grupo'].indexOf(ev.target.id) < 0) testar();
   });
@@ -780,6 +1076,7 @@
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('editor').hidden) fecharEditor(); });
 
   function erroEditor(msg) {
+    msg = msg.charAt(0).toUpperCase() + msg.slice(1);
     $('erro-form').textContent = msg;
     toast(msg, true);
   }
@@ -787,7 +1084,13 @@
   $('form-regra').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var regra = regraDoFormulario();
-    if (!regra.campos.length) { erroEditor('Marque pelo menos um campo.'); return; }
+    if (regra.tipo === 'bloqueio') {
+      if (!regra.nomeRegra) { erroEditor('Dê um nome para a regra.'); $('nome-regra').focus(); return; }
+      if (estado.condicoes.some(function (c) { return !c.campo; })) { erroEditor('Escolha o campo de todas as condições (ou remova as vazias).'); return; }
+    } else if (regra.tipo === 'dados_bancarios') {
+      var distintos = regra.campos.filter(function (id, k) { return regra.campos.indexOf(id) === k; });
+      if (regra.campos.length !== 3 || distintos.length !== 3) { erroEditor('Escolha três campos diferentes para banco, agência e conta.'); return; }
+    } else if (!regra.campos.length) { erroEditor('Marque pelo menos um campo.'); return; }
     try {
       V.lerRegras(JSON.stringify([regra]));
     } catch (e) {
@@ -809,7 +1112,7 @@
 
   var ctx = {
     client: client, estado: estado, V: V, $: $, esc: esc, toast: toast, icone: icone,
-    mensagemErroApi: mensagemErroApi, nomeDoCampo: nomeDoCampo,
+    mensagemErroApi: mensagemErroApi, nomeDoCampo: nomeDoCampo, nomesDaRegra: nomesDaRegra,
     render: function () { render(); }, irPara: irPara, problemas: problemas, salvarConfiguracao: salvarConfiguracao
   };
   $('abas').addEventListener('click', function (ev) {

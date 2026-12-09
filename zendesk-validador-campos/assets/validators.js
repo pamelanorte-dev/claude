@@ -267,8 +267,228 @@
     texto: texto,
     regex: regex,
     // Não valida texto: o app do ticket usa validarSolicitante() com os dados do solicitante.
-    solicitante_cliente: function (v) { return ok(v); }
+    solicitante_cliente: function (v) { return ok(v); },
+    // Validados em conjunto pelo app do ticket: validarBanco() e condicoesAtendidas().
+    dados_bancarios: function (v) { return ok(v); },
+    bloqueio: function (v) { return ok(v); }
   };
+
+  // ------------------------------------------------------------ dados bancários
+  // Mesma regra da Carteira do site (reembolso): separação de número e dígito, zeros à esquerda,
+  // regra própria de 7 bancos e cálculo do dígito verificador (BB, Bradesco, Itaú e Banrisul).
+
+  var BANCOS = {
+    '001': { nome: 'Banco do Brasil', conta: 8, digAg: 'obrigatorio', dv: 'bb' },
+    '237': { nome: 'Bradesco', conta: 7, digAg: 'opcional', dv: 'bradesco' },
+    '341': { nome: 'Itaú', conta: 5, digAg: 'zero', dv: 'itau' },
+    '041': { nome: 'Banrisul', conta: 9, digAg: 'proibido', dv: 'banrisul' },
+    '033': { nome: 'Santander', conta: 8, digAg: 'proibido' },
+    '745': { nome: 'Citibank', conta: 7, digAg: 'proibido' },
+    '399': { nome: 'HSBC', conta: 6, digAg: 'proibido', semDigConta: true }
+  };
+  var PADDING = { '001': 8, '237': 7, '341': 5 };
+
+  var MSG_BANCO = {
+    obrigatorio: 'Campo obrigatório',
+    banco: 'Banco inválido',
+    agencia: 'A agência deve conter 4 números. Complete com zeros a esquerda se necessário.',
+    agenciaGen: 'Agência inválida',
+    digAgUm: 'O dígito da agência deve conter 1 dígito',
+    digAgProibido: 'Não insira dígito da agência',
+    digAgGen: 'Dígito da agência inválido',
+    contaGen: 'Conta corrente inválida',
+    digConta: 'Dígito da conta corrente inválido',
+    digAgConfere: 'Dígito da agência não corresponde ao número da agência preenchido',
+    digContaConfere: 'Dígito da conta não corresponde ao número da conta/agência preenchido'
+  };
+  function msgConta(n) { return 'A conta corrente deve conter ' + n + ' números. Complete com zeros a esquerda se necessário.'; }
+
+  // "ticket_field_banco_001", "001 - BCO DO BRASIL" ou "1" -> "001".
+  function codigoDoBanco(valor) {
+    var v = String(valor === null || valor === undefined ? '' : valor).trim();
+    if (!v) return '';
+    var m = /(\d{1,5})\D*$/.exec(v) || /(\d{1,5})/.exec(v);
+    if (!m) return v;
+    return m[1].length < 3 ? ('000' + m[1]).slice(-3) : m[1];
+  }
+
+  // Tira espaços, pontos, traços e barras. O dígito "X" (BB) ou "P" (Bradesco) só é aceito no fim.
+  function limparNumeroBancario(v) {
+    var s = String(v === null || v === undefined ? '' : v).replace(/[\s.\-\/]/g, '').toUpperCase();
+    return { valor: s, valido: /^\d*[XP]?$/.test(s) };
+  }
+
+  function somaPesos(digitos, pesos) {
+    var t = 0;
+    for (var i = 0; i < digitos.length; i++) t += Number(digitos[i]) * pesos[i];
+    return t;
+  }
+  function dvMod11(digitos, pesos, letra10) {
+    var dv = 11 - (somaPesos(digitos, pesos) % 11);
+    return dv === 10 ? letra10 : dv === 11 ? '0' : String(dv);
+  }
+  var CALCULO = {
+    bb: {
+      agencia: function (ag) { return dvMod11(ag, [5, 4, 3, 2], 'X'); },
+      conta: function (ag, c) { return dvMod11(c, [9, 8, 7, 6, 5, 4, 3, 2], 'X'); }
+    },
+    bradesco: {
+      agencia: function (ag) { return dvMod11(ag, [5, 4, 3, 2], 'P'); },
+      conta: function (ag, c) {
+        var resto = somaPesos(c, [2, 7, 6, 5, 4, 3, 2]) % 11;
+        return resto === 0 ? '0' : resto === 1 ? 'P' : String(11 - resto);
+      }
+    },
+    itau: {
+      conta: function (ag, c) {
+        var d = ag + c, t = 0;
+        for (var i = 0; i < d.length; i++) {
+          var p = Number(d[i]) * (i % 2 === 0 ? 2 : 1);
+          t += p > 9 ? Math.floor(p / 10) + (p % 10) : p;
+        }
+        var m = t % 10;
+        return m === 0 ? '0' : String(10 - m);
+      }
+    },
+    banrisul: {
+      conta: function (ag, c) {
+        var resto = somaPesos(c, [3, 2, 4, 7, 6, 5, 4, 3, 2]) % 11;
+        return resto === 0 ? '0' : resto === 1 ? '6' : String(11 - resto);
+      }
+    }
+  };
+  function dvConfere(informado, calculado, tipoDv) {
+    var a = String(informado).toUpperCase(), b = String(calculado).toUpperCase();
+    if (a === b) return true;
+    return tipoDv === 'bradesco' && a === '0' && b === 'P'; // "P" digitado como 0
+  }
+  function soZeros(s) { return /^0*$/.test(s); }
+
+  // Lista de erros na ordem da biblioteca br-bank-account-validator.
+  function errosBancarios(banco, ag, digAg, conta, digConta) {
+    var cfg = BANCOS[banco];
+    var erros = [];
+    function e(campo, msg) { erros.push({ campo: campo, erro: msg }); }
+    if (!/^[0-9A-Z]{3,5}$/i.test(banco)) e('banco', MSG_BANCO.banco);
+    var agOk, digAgOk, contaOk, digContaOk;
+    if (cfg) {
+      agOk = /^\d{4}$/.test(ag) && ag !== '0000';
+      if (!agOk) e('agencia', MSG_BANCO.agencia);
+      if (cfg.digAg === 'obrigatorio') digAgOk = /^[0-9X]$/.test(digAg);
+      else if (cfg.digAg === 'opcional') digAgOk = digAg === '' || /^[0-9P]$/.test(digAg);
+      else if (cfg.digAg === 'zero') digAgOk = digAg === '' || digAg === '0';
+      else digAgOk = digAg === '';
+      if (!digAgOk) e('agencia', cfg.digAg === 'obrigatorio' || cfg.digAg === 'opcional' ? MSG_BANCO.digAgUm : MSG_BANCO.digAgProibido);
+      contaOk = new RegExp('^\\d{' + cfg.conta + '}$').test(conta) && (['001', '237', '341'].indexOf(banco) < 0 || !soZeros(conta));
+      if (!contaOk) e('conta', msgConta(cfg.conta));
+      digContaOk = cfg.semDigConta ? true : (cfg.dv === 'bb' ? /^[0-9X]$/ : cfg.dv === 'bradesco' ? /^[0-9P]$/ : /^\d$/).test(digConta);
+      if (!digContaOk) e('conta', MSG_BANCO.digConta);
+      var calc = cfg.dv && CALCULO[cfg.dv];
+      if (calc && calc.agencia && agOk && digAgOk && digAg !== '' && !dvConfere(digAg, calc.agencia(ag), cfg.dv)) e('agencia', MSG_BANCO.digAgConfere);
+      if (calc && calc.conta && contaOk && digContaOk && !dvConfere(digConta, calc.conta(ag, conta), cfg.dv)) e('conta', MSG_BANCO.digContaConfere);
+    } else {
+      if (!(/^\d{1,4}$/.test(ag) && !soZeros(ag))) e('agencia', MSG_BANCO.agenciaGen);
+      if (!/^.?$/.test(digAg)) e('agencia', MSG_BANCO.digAgGen);
+      if (!(/^\d{1,12}$/.test(conta) && !soZeros(conta))) e('conta', MSG_BANCO.contaGen);
+      if (!/^.$/.test(digConta)) e('conta', MSG_BANCO.digConta);
+    }
+    return erros;
+  }
+
+  /**
+   * Valida banco + agência + conta como o site.
+   * Agência e conta vêm como o agente digita (dígito colado no fim; traço e espaço são ignorados).
+   * Devolve { ok: true } ou { ok: false, campo: 'banco'|'agencia'|'conta', erro }.
+   */
+  function validarBanco(valorBanco, valorAgencia, valorConta) {
+    var banco = codigoDoBanco(valorBanco);
+    var agL = limparNumeroBancario(valorAgencia);
+    var contaL = limparNumeroBancario(valorConta);
+    if (!banco) return { ok: false, campo: 'banco', erro: MSG_BANCO.obrigatorio };
+    if (!agL.valor) return { ok: false, campo: 'agencia', erro: MSG_BANCO.obrigatorio };
+    if (!contaL.valor) return { ok: false, campo: 'conta', erro: MSG_BANCO.obrigatorio };
+    if (!agL.valido) return { ok: false, campo: 'agencia', erro: 'Use só números na agência, com o dígito colado no fim (ex.: 12345).' };
+    if (!contaL.valido) return { ok: false, campo: 'conta', erro: 'Use só números na conta, com o dígito colado no fim (ex.: 123455).' };
+    var a = agL.valor, c = contaL.valor;
+    var bb = banco === '001';
+    var ag = bb ? (a.length > 4 ? a.slice(0, -1) : a) : a.slice(0, 4);
+    var digAg = a.length > 4 ? a.slice(-1) : '';
+    var conta = c.slice(0, -1);
+    var digConta = c.slice(-1);
+    if (PADDING[banco] && conta.length < PADDING[banco]) conta = (new Array(PADDING[banco] + 1).join('0') + conta).slice(-PADDING[banco]);
+    var erros = errosBancarios(banco, ag, digAg, conta, digConta);
+    if (!erros.length) return { ok: true };
+    if (!bb) return { ok: false, campo: erros[erros.length - 1].campo, erro: erros[erros.length - 1].erro };
+    // Banco do Brasil: o "X" é digitado como 0. Segunda tentativa trocando todo dígito 0 por X.
+    if (digAg === '0' || digConta === '0') {
+      var segunda = errosBancarios(banco, ag, digAg === '0' ? 'X' : digAg, conta, digConta === '0' ? 'X' : digConta);
+      if (!segunda.length) return { ok: true };
+    }
+    return { ok: false, campo: erros[0].campo, erro: erros[0].erro };
+  }
+
+  // ------------------------------------------------------------ regras de negócio (bloqueio por condição)
+
+  var CAMPO_CANAL = 'canal';
+  var CANAIS = [
+    ['novo', 'Ticket novo (aberto pelo agente)'],
+    ['email', 'E-mail'],
+    ['web', 'Web (formulário ou interface do agente)'],
+    ['chat', 'Chat'],
+    ['mensageria', 'Mensageria / WhatsApp'],
+    ['voz', 'Telefone'],
+    ['api', 'API / integração'],
+    ['outro', 'Outro canal']
+  ];
+  var OPERADORES = ['igual', 'diferente', 'vazio', 'preenchido', 'contem'];
+
+  // Canal do ticket a partir de ticket.via do Zendesk.
+  function canalDoTicket(ehNovo, via) {
+    if (ehNovo) return 'novo';
+    var ch = String((via && (via.channel !== undefined ? via.channel : via)) || '').toLowerCase();
+    var mapa = { email: 'email', mail: 'email', '4': 'email', web: 'web', web_form: 'web', web_service: 'api', api: 'api', '0': 'web', '5': 'api',
+      chat: 'chat', '29': 'chat', native_messaging: 'mensageria', messaging: 'mensageria', whatsapp: 'mensageria', sunshine_conversations: 'mensageria',
+      voice: 'voz', phone: 'voz', '44': 'voz', '45': 'voz', '46': 'voz' };
+    return mapa[ch] || (ch ? 'outro' : 'web');
+  }
+
+  function textoDoValor(v) {
+    if (v === null || v === undefined) return '';
+    if (Array.isArray(v)) return v.join(',');
+    return String(v);
+  }
+  function listaDoValor(v) {
+    if (Array.isArray(v)) return v.map(String);
+    var s = textoDoValor(v).trim();
+    return s ? [s] : [];
+  }
+
+  /**
+   * A situação descrita pela regra está acontecendo?  (todas as condições valem: "E")
+   *   condicao = { campo: id | 'canal', op: 'igual'|'diferente'|'vazio'|'preenchido'|'contem', valores: [..] }
+   *   valores = { idCampo: valor bruto do Zendesk }, canal = canalDoTicket(...)
+   * Caixa de seleção: valores ["true"] ou ["false"].
+   */
+  function condicaoAtendida(c, valores, canal) {
+    var atual = c.campo === CAMPO_CANAL ? [canal] : listaDoValor(valores[String(c.campo)]);
+    if (c.campo !== CAMPO_CANAL && typeof valores[String(c.campo)] === 'boolean') atual = [String(valores[String(c.campo)])];
+    var alvo = (c.valores || []).map(String);
+    var vazio = !atual.length || (atual.length === 1 && (atual[0] === '' || atual[0] === 'false' && typeof valores[String(c.campo)] === 'boolean'));
+    switch (c.op) {
+      case 'vazio': return vazio;
+      case 'preenchido': return !vazio;
+      case 'igual': return atual.some(function (v) { return alvo.indexOf(v) >= 0; });
+      case 'diferente': return !atual.some(function (v) { return alvo.indexOf(v) >= 0; });
+      case 'contem':
+        var texto = atual.join(' ').toLowerCase();
+        return alvo.some(function (a) { return a && texto.indexOf(a.toLowerCase()) >= 0; });
+      default: return false;
+    }
+  }
+  function condicoesAtendidas(regra, valores, canal) {
+    var lista = regra.condicoes || [];
+    return lista.every(function (c) { return condicaoAtendida(c, valores || {}, canal); });
+  }
 
   var CAMPO_SOLICITANTE = 'solicitante';
 
@@ -308,7 +528,9 @@
     email: { nome: 'E-mail', exemplo: 'cliente@email.com', opcoes: [] },
     texto: { nome: 'Texto (só bloqueia "-", "n/a"…)', exemplo: 'Qualquer texto', opcoes: ['minCaracteres', 'maxCaracteres'] },
     regex: { nome: 'Expressão regular (avançado)', exemplo: '^[A-Z]{2}\\d{6}$', opcoes: ['padrao', 'flags'] },
-    solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante é um usuário final, não um agente', opcoes: ['somenteProprioAgente'] }
+    solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante é um usuário final, não um agente', opcoes: ['somenteProprioAgente'] },
+    dados_bancarios: { nome: 'Dados bancários (banco, agência e conta)', exemplo: 'Banco 001, agência 12343, conta 123455', opcoes: [] },
+    bloqueio: { nome: 'Regra de negócio', exemplo: 'bloqueia o envio quando as condições acontecem', opcoes: [] }
   };
 
   // Valores que agentes usam para "preencher por preencher".
@@ -373,7 +595,35 @@
       delete r.campo;
       delete r.nome;
       if (r.tipo === 'solicitante_cliente') r.campos = [CAMPO_SOLICITANTE];
-      if (!Array.isArray(r.campos) || !r.campos.length) throw new Error('Regra #' + (i + 1) + ' sem campos.');
+      if (r.tipo === 'bloqueio') {
+        if (!Array.isArray(r.condicoes)) r.condicoes = [];
+        r.condicoes.forEach(function (c, k) {
+          if (!c || c.campo === undefined || c.campo === null || c.campo === '') throw new Error('Regra #' + (i + 1) + ': condição ' + (k + 1) + ' sem campo.');
+          if (OPERADORES.indexOf(c.op) < 0) throw new Error('Regra #' + (i + 1) + ': condição ' + (k + 1) + ' com operador desconhecido.');
+          c.campo = String(c.campo);
+          c.valores = (c.valores || []).map(String);
+          if ((c.op === 'igual' || c.op === 'diferente' || c.op === 'contem') && !c.valores.length) {
+            throw new Error('Regra #' + (i + 1) + ': escolha o valor da condição ' + (k + 1) + '.');
+          }
+        });
+        if (!r.condicoes.length && !(r.status && r.status.length)) {
+          throw new Error('Regra #' + (i + 1) + ': adicione pelo menos uma condição.');
+        }
+        if (!String(r.mensagem || '').trim()) throw new Error('Regra #' + (i + 1) + ': escreva a mensagem que o agente vai ver.');
+        var vistos = {};
+        r.campos = r.condicoes.map(function (c) { return c.campo; }).filter(function (id) {
+          if (id === CAMPO_CANAL || vistos[id]) return false;
+          vistos[id] = true;
+          return true;
+        });
+        r.formatar = false;
+        delete r.camposNumericos;
+      } else if (!Array.isArray(r.campos) || !r.campos.length) throw new Error('Regra #' + (i + 1) + ' sem campos.');
+      if (r.tipo === 'dados_bancarios') {
+        if (r.campos.length !== 3) throw new Error('Regra #' + (i + 1) + ': escolha os campos de banco, agência e conta.');
+        r.formatar = false;
+        delete r.camposNumericos;
+      }
       r.campos = r.campos.map(String);
       if (!tipos[r.tipo]) throw new Error('Regra #' + (i + 1) + ' com tipo desconhecido: "' + r.tipo + '". Tipos: ' + Object.keys(tipos).join(', '));
       if (r.tipo === 'regex') {
@@ -404,11 +654,23 @@
       .replace(/[0-9]/g, '9').replace(/[A-Za-zÀ-ÿ]/g, 'A');
   }
 
+  var PAPEIS_BANCO = ['banco', 'agencia', 'conta'];
+
   // Uma regra por campo. Campos Numéricos/Decimais do Zendesk nunca recebem máscara.
+  // Regra de negócio vira uma só (campo "regra:<id>"); dados bancários guardam os três campos juntos.
   function expandir(lista) {
     var saida = [];
     lista.forEach(function (r) {
-      r.campos.forEach(function (id) {
+      if (r.tipo === 'bloqueio') {
+        var unica = {};
+        Object.keys(r).forEach(function (k) { if (k !== 'campos' && k !== 'nomes') unica[k] = r[k]; });
+        unica.regraId = chaveRegra(r);
+        unica.campo = 'regra:' + unica.regraId;
+        unica.camposCondicao = r.campos.slice();
+        saida.push(unica);
+        return;
+      }
+      r.campos.forEach(function (id, posicao) {
         var copia = {};
         Object.keys(r).forEach(function (k) {
           if (k !== 'campos' && k !== 'nomes' && k !== 'camposNumericos') copia[k] = r[k];
@@ -417,6 +679,10 @@
         copia.regraId = chaveRegra(r);
         copia.nome = (r.nomes && r.nomes[id]) || undefined;
         if (r.camposNumericos && r.camposNumericos.map(String).indexOf(id) >= 0) copia.mascara = false;
+        if (r.tipo === 'dados_bancarios') {
+          copia.papel = PAPEIS_BANCO[posicao];
+          copia.camposBanco = { banco: r.campos[0], agencia: r.campos[1], conta: r.campos[2] };
+        }
         saida.push(copia);
       });
     });
@@ -458,6 +724,14 @@
   return {
     validar: validar,
     validarSolicitante: validarSolicitante,
+    validarBanco: validarBanco,
+    codigoDoBanco: codigoDoBanco,
+    BANCOS: BANCOS,
+    condicoesAtendidas: condicoesAtendidas,
+    canalDoTicket: canalDoTicket,
+    CANAIS: CANAIS,
+    CAMPO_CANAL: CAMPO_CANAL,
+    textoDoValor: textoDoValor,
     chaveRegra: chaveRegra,
     formatoDoValor: formatoDoValor,
     CAMPO_SOLICITANTE: CAMPO_SOLICITANTE,

@@ -321,3 +321,36 @@ button.cartao.clicavel:hover { border-color: var(--azul); }
 .linha-log { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--linha); }
 .ativar .faixa { margin: 14px auto 0; max-width: 620px; }
 .ok-faixa { background: var(--verde-claro); color: var(--verde); }
+
+/* ---- Tipo de regra: preenchimento x regra de negócio */
+.tipo-regra { padding-bottom: 16px; }
+.escolha-tipo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.escolha-tipo label { cursor: pointer; position: relative; }
+.escolha-tipo input { position: absolute; opacity: 0; width: 0; height: 0; }
+.escolha-tipo span { display: block; height: 100%; border: 1px solid var(--borda); border-radius: 8px; padding: 10px 12px; background: #fff; }
+.escolha-tipo b { display: block; font-size: 14px; }
+.escolha-tipo small { display: block; color: var(--suave); font-size: 12.5px; line-height: 1.4; margin-top: 2px; }
+.escolha-tipo input:checked + span { border-color: var(--azul); background: var(--azul-claro); box-shadow: inset 0 0 0 1px var(--azul); }
+.escolha-tipo input:focus-visible + span { box-shadow: 0 0 0 3px rgba(31, 115, 183, .25); }
+.grade.tres { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 640px) { .escolha-tipo, .grade.tres { grid-template-columns: 1fr; } }
+
+/* ---- Condições da regra de negócio */
+#condicoes { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
+#condicoes:empty { display: none; }
+.condicao { border: 1px solid var(--borda); border-radius: 8px; padding: 10px; background: #fff; }
+.cond-linha { display: grid; grid-template-columns: 34px minmax(0, 2fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; }
+.cond-e { font-size: 11px; font-weight: 700; color: var(--azul); text-transform: uppercase; letter-spacing: .04em; }
+.cond-linha select { width: 100%; }
+.cond-valores { margin: 8px 0 0 42px; }
+.cond-valores .seletor { margin-top: 0; }
+.cond-valores .opcoes { max-height: 150px; }
+.cond-valores input[type=text] { width: 100%; }
+.cond-escolhidas { font-size: 12.5px; color: var(--suave); margin-top: 4px; }
+@media (max-width: 640px) {
+  .cond-linha { grid-template-columns: 1fr; }
+  .cond-valores { margin-left: 0; }
+}
+.resumo-condicoes { font-size: 13px; color: var(--texto); margin-top: 4px; }
+.resumo-condicoes b { font-weight: 600; }
+.nome-negocio { font-weight: 600; font-size: 14px; }

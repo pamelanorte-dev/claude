@@ -19,7 +19,7 @@ var CAMPOS = [
   { id: 33670027501339, title: 'SKU - Item e Quantidade', type: 'textarea', active: true },
   { id: 11111, title: 'Motivo (lista)', type: 'tagger', active: true },
   { id: 22222, title: 'Campo antigo', type: 'text', active: false }
-];
+].concat(window.__camposExtras || []);
 var FORMS = [
   { id: 900, name: 'Troca e Devolução', active: true, ticket_field_ids: [56148796469019, 33669974881435, 33670027501339] },
   { id: 901, name: 'Financeiro', active: true, ticket_field_ids: [54008927644443] }
@@ -222,6 +222,121 @@ async function abrir(browser, antes) {
 
   // As regras salvas pela tela são lidas pelo app do ticket (uma por campo).
   assert.strictEqual(lerRegras(JSON.stringify(salvo)).length, 5);
+
+  // ---- Regra de negócio e dados bancários (campos reais de exemplo).
+  const neg = await abrir(browser, `window.__camposExtras = [
+    { id: 33402016095131, title: 'Motivo - Entrega', type: 'tagger', active: true, custom_field_options: [
+      { name: 'Acompanhar entrega', value: 'ticket_field_categoria_entrega_acompanhar' },
+      { name: 'Problemas durante a entrega', value: 'ticket_field_categoria_entrega_problemas_com_a_entrega' }] },
+    { id: 33402390694939, title: 'Submotivo - Problemas durante a entrega', type: 'tagger', active: true, custom_field_options: [
+      { name: 'Minha entrega está atrasada', value: 'ticket_field_problemas_com_entrega_minha_entrega_esta_atrasada' },
+      { name: 'Produto avariado', value: 'ticket_field_problemas_com_entrega_avariado' }] },
+    { id: 33462478650011, title: 'Canal de atendimento', type: 'tagger', active: true, custom_field_options: [{ name: 'Voz', value: 'voz' }] },
+    { id: 35050138234907, title: 'Banco', type: 'tagger', active: true, custom_field_options: [{ name: '001 - BCO DO BRASIL S.A.', value: 'ticket_field_banco_001' }] },
+    { id: 34955599429659, title: 'Agência / Dígito', type: 'text', active: true },
+    { id: 34957059245083, title: 'Conta Corrente / Dígito', type: 'text', active: true }
+  ];`);
+  await neg.waitForSelector('#btn-nova');
+  await neg.click('#btn-nova');
+  await neg.click('label:has(input[value=negocio]) span');
+  assert.ok(await neg.isVisible('#bloco-negocio'));
+  assert.ok(await neg.isHidden('#bloco-campos'));
+  assert.ok(await neg.isHidden('#bloco-tipo'));
+  assert.ok(await neg.isHidden('#etapa-teste'));
+  assert.strictEqual(await neg.textContent('#rotulo-status'), 'Bloquear quando o ticket for salvo como');
+  // Sem nome e sem mensagem: não salva.
+  await neg.click('#btn-salvar-regra');
+  assert.match(await neg.textContent('#erro-form'), /nome/);
+  await neg.fill('#nome-regra', 'Entrega atrasada não vai para Em espera');
+  await neg.check('#lista-forms input[value="900"]', { force: true });
+  // Condição 1: Motivo - Entrega é "Problemas durante a entrega".
+  await neg.selectOption('#condicoes select[data-c=campo][data-k="0"]', '33402016095131');
+  assert.deepStrictEqual(await neg.$$eval('#condicoes select[data-c=op][data-k="0"] option', (os) => os.map((o) => o.textContent)),
+    ['é um destes', 'não é nenhum destes', 'está vazio', 'está preenchido']);
+  await neg.check('#condicoes input[data-c=valor][data-k="0"][value="ticket_field_categoria_entrega_problemas_com_a_entrega"]', { force: true });
+  // Condição 2: Submotivo é "Minha entrega está atrasada".
+  await neg.click('[data-acao="add-condicao"]');
+  await neg.selectOption('#condicoes select[data-c=campo][data-k="1"]', '33402390694939');
+  await neg.check('#condicoes input[data-c=valor][data-k="1"][value="ticket_field_problemas_com_entrega_minha_entrega_esta_atrasada"]', { force: true });
+  assert.match(await neg.textContent('#condicoes [data-c=escolhidas][data-k="1"]'), /1 opção marcada/);
+  // Condição 3 (removida depois): Canal do ticket.
+  await neg.click('[data-acao="add-condicao"]');
+  await neg.selectOption('#condicoes select[data-c=campo][data-k="2"]', 'canal');
+  assert.ok(await neg.isVisible('#condicoes input[data-c=valor][data-k="2"][value="novo"]'));
+  await neg.click('#condicoes [data-acao="rem-condicao"][data-k="2"]');
+  await neg.click('#lista-status label:has(input[value="hold"]) span');
+  await neg.click('#btn-salvar-regra');
+  assert.match(await neg.textContent('#erro-form'), /mensagem/);
+  await neg.fill('#mensagem', 'Entrega atrasada não pode ficar Em espera.');
+  if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-negocio.png'), fullPage: true });
+  await neg.click('#btn-salvar-regra');
+  await neg.waitForSelector('#editor', { state: 'hidden' });
+  let salvoNeg = await lerSalvo(neg);
+  assert.deepStrictEqual(salvoNeg[0], {
+    tipo: 'bloqueio', nomeRegra: 'Entrega atrasada não vai para Em espera',
+    condicoes: [
+      { campo: 33402016095131, op: 'igual', valores: ['ticket_field_categoria_entrega_problemas_com_a_entrega'] },
+      { campo: 33402390694939, op: 'igual', valores: ['ticket_field_problemas_com_entrega_minha_entrega_esta_atrasada'] }
+    ],
+    campos: [33402016095131, 33402390694939],
+    nomes: { 33402016095131: 'Motivo - Entrega', 33402390694939: 'Submotivo - Problemas durante a entrega' },
+    formatar: false, formularios: [900], status: ['hold'], mensagem: 'Entrega atrasada não pode ficar Em espera.'
+  });
+  const textoNeg = await neg.textContent('.regra:nth-child(1)');
+  assert.match(textoNeg, /Regra de negócio.*Entrega atrasada não vai para Em espera/);
+  assert.match(textoNeg, /Bloqueia quando Motivo - Entrega é Problemas durante a entrega e Submotivo - Problemas durante a entrega é Minha entrega está atrasada/);
+  assert.match(textoNeg, /Ao salvar como Em espera/);
+
+  // Editar de novo mantém o modo e as condições.
+  await neg.click('.regra:nth-child(1) [data-acao="editar"]');
+  assert.ok(await neg.isChecked('input[name=modoRegra][value=negocio]'));
+  assert.strictEqual(await neg.$$eval('#condicoes .condicao', (cs) => cs.length), 2);
+  await neg.click('footer [data-acao="fechar"]');
+
+  // Ticket manual sem canal de atendimento.
+  await neg.click('#btn-nova');
+  await neg.click('label:has(input[value=negocio]) span');
+  await neg.fill('#nome-regra', 'Ticket manual precisa de canal');
+  await neg.selectOption('#condicoes select[data-c=campo][data-k="0"]', 'canal');
+  await neg.check('#condicoes input[data-c=valor][data-k="0"][value="novo"]', { force: true });
+  await neg.click('[data-acao="add-condicao"]');
+  await neg.selectOption('#condicoes select[data-c=campo][data-k="1"]', '33462478650011');
+  await neg.selectOption('#condicoes select[data-c=op][data-k="1"]', 'vazio');
+  await neg.fill('#mensagem', 'Preencha o Canal de atendimento.');
+  await neg.click('#btn-salvar-regra');
+  await neg.waitForSelector('#editor', { state: 'hidden' });
+  salvoNeg = await lerSalvo(neg);
+  assert.deepStrictEqual(salvoNeg[1].condicoes, [{ campo: 'canal', op: 'igual', valores: ['novo'] }, { campo: 33462478650011, op: 'vazio' }]);
+  assert.deepStrictEqual(salvoNeg[1].campos, [33462478650011]);
+  assert.match(await neg.textContent('.regra:nth-child(2)'), /Canal do ticket é Ticket novo \(aberto pelo agente\) e Canal de atendimento está vazio/);
+
+  // Dados bancários: os três campos são encontrados pelo nome; o teste usa a mesma regra do site.
+  await neg.click('#btn-nova');
+  await neg.selectOption('#tipo', 'dados_bancarios');
+  assert.ok(await neg.isVisible('#bloco-banco'));
+  assert.ok(await neg.isHidden('#bloco-campos'));
+  assert.ok(await neg.isHidden('#bloquearEnchimento'));
+  assert.deepStrictEqual(await Promise.all(['#banco-campo', '#agencia-campo', '#conta-campo'].map((s) => neg.inputValue(s))),
+    ['35050138234907', '34955599429659', '34957059245083']);
+  await neg.fill('#teste-banco-codigo', '341');
+  await neg.fill('#teste-agencia', '1234');
+  await neg.fill('#teste-conta', '123457');
+  assert.strictEqual(await neg.textContent('#teste-resultado'), '✕ Bloqueado — Conta: Dígito da conta não corresponde ao número da conta/agência preenchido');
+  await neg.fill('#teste-conta', '123451');
+  assert.strictEqual(await neg.textContent('#teste-resultado'), '✓ Aceito (Itaú)');
+  if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-banco.png'), fullPage: true });
+  await neg.click('#btn-salvar-regra');
+  await neg.waitForSelector('#editor', { state: 'hidden' });
+  salvoNeg = await lerSalvo(neg);
+  assert.deepStrictEqual(salvoNeg[2], {
+    campos: [35050138234907, 34955599429659, 34957059245083], tipo: 'dados_bancarios', formatar: false,
+    nomes: { 35050138234907: 'Banco', 34955599429659: 'Agência / Dígito', 34957059245083: 'Conta Corrente / Dígito' }
+  });
+  assert.match(await neg.textContent('.regra:nth-child(3)'), /Banco: Banco.*Agência: Agência \/ Dígito.*Conta: Conta Corrente \/ Dígito/);
+  // O app do ticket lê as três regras: 1 + 1 + 3 (um item por campo bancário).
+  assert.strictEqual(lerRegras(JSON.stringify(salvoNeg)).length, 5);
+  if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-lista-negocio.png'), fullPage: true });
+  await neg.close();
 
   await browser.close();
   console.log('OK - tela de admin passou em todos os cenários');

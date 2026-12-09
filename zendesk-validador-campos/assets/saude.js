@@ -23,7 +23,7 @@
   var TIPOS_DE_CAMPO_ACEITOS = ['text', 'textarea', 'integer', 'decimal', 'regexp'];
   var NOMES_TIPO = { tagger: 'Lista suspensa', multiselect: 'Múltipla escolha', checkbox: 'Caixa de seleção',
     date: 'Data', lookup: 'Relacionamento', partialcreditcard: 'Cartão de crédito' };
-  var PERDEM_ZERO = ['cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido'];
+  var PERDEM_ZERO = ['cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido', 'dados_bancarios'];
   var CAMPO_SOLICITANTE = 'solicitante';
 
   function s(v) { return String(v); }
@@ -61,10 +61,36 @@
       var ativa = r.ativo !== false;
       var ids = (r.campos || []).map(s);
       var solicitante = r.tipo === 'solicitante_cliente';
+      var negocio = r.tipo === 'bloqueio';
+
+      // ---- regra de negócio: campos e opções usados nas condições
+      if (negocio) {
+        (r.condicoes || []).forEach(function (cond, k) {
+          if (String(cond.campo) === 'canal') return;
+          var c = campos[s(cond.campo)];
+          var nome = nomeCampo(r, cond.campo);
+          if (!c) {
+            add('erro', i, cond.campo, 'Condição com campo excluído: ' + nome + ' (' + cond.campo + ')',
+              'A condição ' + (k + 1) + ' usa um campo que não existe mais. Sem ele a regra não funciona como esperado.');
+            return;
+          }
+          if (c.active === false) add('aviso', i, cond.campo, 'Condição com campo desativado: ' + nome, 'Enquanto estiver desativado, o campo fica vazio nos tickets.');
+          var opcoes = c.custom_field_options;
+          if (opcoes && (cond.op === 'igual' || cond.op === 'diferente')) {
+            var existentes = opcoes.map(function (o) { return s(o.value); });
+            (cond.valores || []).forEach(function (v) {
+              if (existentes.indexOf(s(v)) < 0) {
+                add('aviso', i, cond.campo, 'Opção que não existe mais em ' + nome,
+                  'A condição ' + (k + 1) + ' usa a opção "' + v + '", que foi removida ou renomeada no campo.');
+              }
+            });
+          }
+        });
+      }
 
       // ---- campos
       var camposOk = 0;
-      if (!solicitante) {
+      if (!solicitante && !negocio) {
         ids.forEach(function (id) {
           var c = campos[id];
           var nome = nomeCampo(r, id);
@@ -73,7 +99,8 @@
               'O campo não existe mais no Zendesk. Tire-o da regra.');
             return;
           }
-          if (TIPOS_DE_CAMPO_ACEITOS.indexOf(c.type) < 0) {
+          var aceitos = r.tipo === 'dados_bancarios' && ids.indexOf(id) === 0 ? TIPOS_DE_CAMPO_ACEITOS.concat(['tagger']) : TIPOS_DE_CAMPO_ACEITOS;
+          if (aceitos.indexOf(c.type) < 0) {
             add('erro', i, id, 'Tipo de campo incompatível: ' + nome,
               'O campo agora é "' + (NOMES_TIPO[c.type] || c.type) + '", que o validador não consegue verificar.');
             return;
@@ -108,7 +135,7 @@
         });
         if (!validos.length) {
           add('erro', i, null, 'A regra nunca é aplicada', 'Todos os formulários escolhidos foram excluídos ou desativados.');
-        } else if (!solicitante) {
+        } else if (!solicitante && !negocio) {
           ids.forEach(function (id) {
             if (!campos[id]) return;
             var esta = validos.some(function (fid) { return (forms[fid].ticket_field_ids || []).map(s).indexOf(id) >= 0; });
@@ -156,7 +183,7 @@
     // ---- conflitos entre regras ativas
     var porCampo = {};
     regras.forEach(function (r, i) {
-      if (r.ativo === false) return;
+      if (r.ativo === false || r.tipo === 'bloqueio') return;
       (r.campos || []).map(s).forEach(function (id) { (porCampo[id] = porCampo[id] || []).push(i); });
     });
     Object.keys(porCampo).forEach(function (id) {

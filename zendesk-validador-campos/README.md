@@ -13,10 +13,24 @@ Cada regra define:
 - **Um ou mais campos** com a mesma validação (ex.: todos os CEPs numa regra só) e, se quiser, **formulários** onde vale (vazio = todos)
 - **Tipo**: CEP, Valor (R$), Percentual, CPF, CNPJ, CPF ou CNPJ, Telefone, Número do pedido (com letra opcional no início, ex.: `R`), SKU e quantidade (`123456-1,987654321-2`), Somente números, E-mail, Texto, Expressão regular
 - **Solicitante deve ser o cliente**: tipo especial que bloqueia o salvamento quando o solicitante do ticket é um agente ou administrador (ex.: o agente deixou o próprio nome). Opção para bloquear só quando é o próprio agente que está salvando. Vale também para tickets antigos, e aceita as mesmas condições de formulário, grupo, função e status
+- **Dados bancários (banco, agência e conta)**: confere os três campos juntos com a mesma regra da Carteira do site (reembolso): separação do dígito, zeros à esquerda, tamanho da agência e da conta de cada banco e cálculo do dígito verificador para Banco do Brasil (com a segunda tentativa trocando 0 por X), Bradesco (P aceito como 0), Itaú e Banrisul; Santander, Citibank e HSBC conferem só o tamanho; os demais bancos, só o formato. Mesmas mensagens do site. O banco pode ser a lista suspensa (`ticket_field_banco_001`) ou um texto; o agente digita o dígito colado no fim (traço e espaço são ignorados). Se os três estiverem vazios, não bloqueia (a não ser que a regra seja obrigatória)
 - **Obrigatório**, **status** em que vale (ex.: só ao Resolver), **mensagem personalizada**
 - **Quem é validado**: por **grupo** (do agente ou do ticket) e por **função** (Administrador, Agente ou funções personalizadas), no modo "só para estes" ou "todos, exceto estes". Ex.: liberar a Supervisão de uma regra
 - **Bloquear enchimento**: `-`, `--`, `.`, `n/a`, `x`, `false`, `null`, `sem`, `nenhum`… são recusados (ligado por padrão). Sem a informação, o agente deixa o campo vazio
 - **Padronizar ao salvar**: ex.: `R$ 1.500,50` → `1500.50`, `01310-100` → `01310100`, `r123` → `R123` (mesmo formato que já existe nos tickets)
+
+### Regras de negócio
+
+Além de validar o preenchimento, uma regra pode **bloquear o envio numa situação**. Na tela de admin, em **Nova regra**, escolha **Regra de negócio** e monte:
+- **Nome da regra** (aparece para o agente e no Painel) e **formulários** onde vale
+- **Condições** (todas precisam acontecer): qualquer campo do ticket (lista suspensa, múltipla escolha, caixa de seleção, texto, número, data) com *é um destes*, *não é nenhum destes*, *está vazio*, *está preenchido*, *contém*; e o **Canal do ticket** (ticket novo aberto pelo agente, e-mail, web, chat, mensageria/WhatsApp, telefone, API, outro)
+- **Bloquear quando o ticket for salvo como** (ex.: Em espera), **quem é validado** e a **mensagem** que aparece na janela
+
+Exemplos:
+- Formulário Entrega + *Motivo - Entrega* é "Problemas durante a entrega" + *Submotivo* é "Minha entrega está atrasada" + salvar como **Em espera** → bloqueia
+- *Canal do ticket* é "Ticket novo" + *Canal de atendimento* está vazio → bloqueia (ticket manual sem canal)
+
+A regra de negócio bloqueia sempre que a situação acontece (não depende de o agente ter mexido no campo) e entra no Log, no Painel e no ranking de Agentes como as outras. A aba Inconsistências avisa quando um campo ou uma opção usada numa condição deixa de existir.
 
 Comportamentos de segurança:
 - O app **nunca apaga nem altera valores antigos**. Um valor antigo fora do padrão (ex.: `meli_...` vindo de integração) aparece como aviso e só bloqueia se o agente mexer no campo (configurável).
@@ -53,6 +67,8 @@ Comportamentos de segurança:
 ## Limitações
 
 - Valida só o que o **agente faz na interface**. API, integrações, gatilhos, macros e formulário da Central de Ajuda não passam pelo app.
+- **Conversa paralela**: o envio de uma conversa paralela não passa pelo salvamento do ticket, então o app não consegue barrá-lo.
+- **Canal do ticket** vem do campo `via` do Zendesk; confira na sandbox se os tickets de cada canal aparecem como esperado.
 - Campos **Numéricos** do Zendesk removem zero à esquerda (CEP `01310-100` vira `1310100`). A tela avisa; para CEP/CPF/telefone prefira campos de **Texto**.
 
 ## Testes
@@ -62,4 +78,5 @@ node --test test/*.test.js        # regras de validação
 node test/sidebar.e2e.js          # barra lateral (Zendesk simulado, requer Playwright)
 node test/admin.e2e.js            # tela de admin (Zendesk simulado, requer Playwright)
 node test/monitor.e2e.js          # painel, agentes, log e inconsistências (Zendesk simulado)
+node test/negocio.e2e.js          # regras de negócio e dados bancários no ticket (Zendesk simulado)
 ```

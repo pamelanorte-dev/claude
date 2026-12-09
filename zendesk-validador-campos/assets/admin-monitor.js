@@ -262,7 +262,7 @@
     function descreverRegra(i) {
       var r = estado.regras[i];
       var desc = ctx.V.descricoes[r.tipo] || { nome: r.tipo };
-      var nomes = r.campos.map(function (id) { return ctx.nomeDoCampo(r, id); });
+      var nomes = ctx.nomesDaRegra(r);
       return '<span class="pill t-' + esc(r.tipo) + '">' + esc(desc.nome) + '</span> ' +
         '<span class="regra-nomes">' + esc(nomes.length > 3 ? nomes.slice(0, 3).join(', ') + ' +' + (nomes.length - 3) : nomes.join(', ')) + '</span>';
     }
@@ -549,7 +549,7 @@
       if (k.indexOf('x:') === 0) return 'Regra excluída: ' + ((x && x.campoNome) || k.slice(2));
       var r = estado.regras[Number(k.slice(2))];
       return (ctx.V.descricoes[r.tipo] || { nome: r.tipo }).nome + ' · ' +
-        r.campos.map(function (id) { return ctx.nomeDoCampo(r, id); }).slice(0, 2).join(', ');
+        ctx.nomesDaRegra(r).slice(0, 2).join(', ');
     }
 
     function topoAba(cfg, pronto, exportar) {

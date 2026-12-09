@@ -272,3 +272,109 @@ test('formato do valor não expõe o conteúdo', () => {
   assert.strictEqual(chaveRegra({ id: 'r1', tipo: 'cep', campos: [1] }), 'r1');
   assert.strictEqual(chaveRegra({ tipo: 'cep', campos: [1, 2] }), 'cep:1,2');
 });
+
+// Os 28 casos do documento "Regra de validação de dados bancários — Carteira (reembolso)".
+test('dados bancários: casos de teste do site', () => {
+  const V = require('../assets/validators.js');
+  const MSG = {
+    digAgUm: 'O dígito da agência deve conter 1 dígito',
+    proibido: 'Não insira dígito da agência',
+    agConfere: 'Dígito da agência não corresponde ao número da agência preenchido',
+    contaConfere: 'Dígito da conta não corresponde ao número da conta/agência preenchido',
+    conta8: 'A conta corrente deve conter 8 números. Complete com zeros a esquerda se necessário.'
+  };
+  const casos = [
+    [1, '001', '12343', '123455'], [2, '001', '1234', '123455', 'agencia', MSG.digAgUm],
+    [3, '001', '12343', '123480'], [4, '001', '00060', '123455'], [5, '001', '00060', '123480'],
+    [6, '001', '00140', '123480', 'conta', MSG.contaConfere], [7, '001', '12340', '123456', 'agencia', MSG.agConfere],
+    [8, '001', '12343', '1234567890', 'conta', MSG.conta8],
+    [9, '341', '1234', '123451'], [10, '341', '1234', '4560'], [11, '341', '12340', '123451'],
+    [12, '341', '12345', '123451', 'agencia', MSG.proibido], [13, '341', '1234', '123457', 'conta', MSG.contaConfere],
+    [14, '341', '00005', '123451', 'conta', MSG.contaConfere],
+    [15, '237', '12343', '1234560'], [16, '237', '1234', '1234560'], [17, '237', '1234', '1234030'],
+    [18, '237', '12340', '1234560', 'agencia', MSG.agConfere],
+    [19, '041', '1234', '1234567896'], [20, '041', '1234', '1234567890', 'conta', MSG.contaConfere],
+    [21, '033', '1234', '123456789'], [22, '033', '12345', '123456789', 'agencia', MSG.proibido],
+    [23, '033', '1234', '12345678', 'conta', MSG.conta8],
+    [24, '745', '1234', '12345678'], [25, '399', '1234', '1234567'], [26, '260', '12345', '12345678'],
+    [27, '260', '0000', '12345678', 'agencia', 'Agência inválida'], [28, '260', '1234', '0', 'conta', 'Conta corrente inválida']
+  ];
+  for (const [n, banco, ag, conta, campo, erro] of casos) {
+    // O banco vem da lista suspensa do Zendesk (tag "ticket_field_banco_001").
+    const r = V.validarBanco('ticket_field_banco_' + banco, ag, conta);
+    if (!campo) assert.ok(r.ok, `caso ${n} deveria passar: ${r.campo} ${r.erro}`);
+    else assert.deepStrictEqual([r.ok, r.campo, r.erro], [false, campo, erro], `caso ${n}`);
+  }
+  // O agente pode digitar com traço, espaço e o "X" do BB ou "P" do Bradesco.
+  assert.ok(V.validarBanco('001', '1234-3', '12345-5').ok);
+  assert.ok(V.validarBanco('001', '1234 3', '1234-8X').ok);
+  assert.ok(V.validarBanco('237', '1234', '123403-P').ok);
+  assert.strictEqual(V.validarBanco('001', '12A43', '123455').campo, 'agencia');
+  assert.deepStrictEqual(V.validarBanco('', '1234', '1').campo, 'banco');
+  assert.deepStrictEqual(V.validarBanco('341', '', '1').erro, 'Campo obrigatório');
+  assert.strictEqual(V.codigoDoBanco('ticket_field_banco_001'), '001');
+  assert.strictEqual(V.codigoDoBanco('1'), '001');
+  assert.strictEqual(V.codigoDoBanco('237 - BCO BRADESCO S.A.'), '237');
+});
+
+test('regra de negócio: condições e leitura', () => {
+  const V = require('../assets/validators.js');
+  const regra = { condicoes: [
+    { campo: '1', op: 'igual', valores: ['atrasada', 'extraviada'] },
+    { campo: '2', op: 'vazio' },
+    { campo: 'canal', op: 'igual', valores: ['novo'] }
+  ] };
+  assert.ok(V.condicoesAtendidas(regra, { 1: 'atrasada', 2: null }, 'novo'));
+  assert.ok(!V.condicoesAtendidas(regra, { 1: 'atrasada', 2: 'email' }, 'novo'));
+  assert.ok(!V.condicoesAtendidas(regra, { 1: 'outra', 2: '' }, 'novo'));
+  assert.ok(!V.condicoesAtendidas(regra, { 1: 'atrasada', 2: '' }, 'email'));
+  // Múltipla escolha (lista), caixa de seleção (booleano), "não é" e "contém".
+  assert.ok(V.condicoesAtendidas({ condicoes: [{ campo: '3', op: 'igual', valores: ['b'] }] }, { 3: ['a', 'b'] }, 'web'));
+  assert.ok(V.condicoesAtendidas({ condicoes: [{ campo: '4', op: 'vazio' }] }, { 4: false }, 'web'));
+  assert.ok(V.condicoesAtendidas({ condicoes: [{ campo: '4', op: 'preenchido' }] }, { 4: true }, 'web'));
+  assert.ok(V.condicoesAtendidas({ condicoes: [{ campo: '5', op: 'diferente', valores: ['x'] }] }, { 5: 'y' }, 'web'));
+  assert.ok(V.condicoesAtendidas({ condicoes: [{ campo: '6', op: 'contem', valores: ['ATRAS'] }] }, { 6: 'Entrega atrasada' }, 'web'));
+  // Canal do ticket.
+  assert.strictEqual(V.canalDoTicket(true, null), 'novo');
+  assert.strictEqual(V.canalDoTicket(false, { channel: 'email' }), 'email');
+  assert.strictEqual(V.canalDoTicket(false, { channel: 'native_messaging' }), 'mensageria');
+  assert.strictEqual(V.canalDoTicket(false, { channel: 'facebook' }), 'outro');
+
+  // Leitura: vira uma regra só no app do ticket, com os campos das condições.
+  const lidas = V.lerRegras(JSON.stringify([{ id: 'n1', tipo: 'bloqueio', nomeRegra: 'X', mensagem: 'Não pode',
+    condicoes: [{ campo: 10, op: 'igual', valores: ['a'] }, { campo: 'canal', op: 'igual', valores: ['novo'] }, { campo: 10, op: 'preenchido' }] }]));
+  assert.strictEqual(lidas.length, 1);
+  assert.strictEqual(lidas[0].campo, 'regra:n1');
+  assert.deepStrictEqual(lidas[0].camposCondicao, ['10']);
+  assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', condicoes: [{ campo: 1, op: 'vazio' }] }])), /mensagem/);
+  assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', mensagem: 'm', condicoes: [] }])), /pelo menos uma condição/);
+  assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', mensagem: 'm', condicoes: [{ campo: 1, op: 'igual' }] }])), /valor da condição 1/);
+  // Só o status também vale (ex.: nunca deixar ir para Em espera neste formulário).
+  assert.strictEqual(V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', mensagem: 'm', status: ['hold'] }])).length, 1);
+  // Dados bancários: três campos, com o papel de cada um.
+  const banco = V.lerRegras(JSON.stringify([{ id: 'b', tipo: 'dados_bancarios', campos: [1, 2, 3] }]));
+  assert.deepStrictEqual(banco.map((r) => r.papel), ['banco', 'agencia', 'conta']);
+  assert.strictEqual(banco[0].formatar, false);
+  assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'dados_bancarios', campos: [1, 2] }])), /banco, agência e conta/);
+});
+
+test('inconsistências em regras de negócio e dados bancários', () => {
+  const { diagnosticar } = require('../assets/saude.js');
+  const campos = {
+    10: { title: 'Motivo', type: 'tagger', active: true, custom_field_options: [{ name: 'Atrasada', value: 'atrasada' }] },
+    20: { title: 'Banco', type: 'tagger', active: true },
+    21: { title: 'Agência', type: 'text', active: true },
+    22: { title: 'Conta', type: 'integer', active: true }
+  };
+  const p = diagnosticar([
+    { tipo: 'bloqueio', mensagem: 'm', campos: [10, 99], condicoes: [
+      { campo: 10, op: 'igual', valores: ['atrasada', 'sumiu'] }, { campo: 99, op: 'vazio' }, { campo: 'canal', op: 'igual', valores: ['novo'] }] },
+    { tipo: 'dados_bancarios', campos: [20, 21, 22] }
+  ], { campos });
+  const titulos = p.map((x) => x.regra + ':' + x.titulo);
+  assert.ok(titulos.includes('0:Opção que não existe mais em Motivo'), titulos);
+  assert.ok(titulos.includes('0:Condição com campo excluído: Campo 99 (99)'), titulos);
+  assert.ok(!titulos.some((t) => t.startsWith('0:Tipo de campo incompatível')), 'lista suspensa vale em condição');
+  assert.ok(!titulos.some((t) => t.startsWith('1:Tipo de campo incompatível')), 'banco pode ser lista suspensa');
+  assert.ok(titulos.includes('1:Campo Numérico com zeros à esquerda: Conta'), titulos);
+});

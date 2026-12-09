@@ -44,9 +44,16 @@
   }
 
   function render(itens) {
-    document.getElementById('titulo').textContent = itens.length === 1
-      ? 'Ticket não salvo: 1 campo precisa de correção'
-      : 'Ticket não salvo: ' + itens.length + ' campos precisam de correção';
+    var regrasNegocio = itens.filter(function (i) { return i.tipo === 'bloqueio'; }).length;
+    document.getElementById('titulo').textContent = regrasNegocio === itens.length
+      ? (itens.length === 1 ? 'Ticket não salvo' : 'Ticket não salvo: ' + itens.length + ' regras impedem o envio')
+      : regrasNegocio
+        ? 'Ticket não salvo: ' + itens.length + ' pendências para resolver'
+        : itens.length === 1
+          ? 'Ticket não salvo: 1 campo precisa de correção'
+          : 'Ticket não salvo: ' + itens.length + ' campos precisam de correção';
+    if (regrasNegocio === itens.length) document.getElementById('sub').textContent = 'Resolva o que está abaixo e salve de novo.';
+    else if (regrasNegocio) document.getElementById('sub').textContent = 'Corrija os campos e resolva as regras abaixo, depois salve de novo.';
     document.getElementById('lista').innerHTML = itens.map(function (i, k) {
       var valor = String(i.valor || '').trim();
       if (valor.length > 60) valor = valor.slice(0, 60) + '…';

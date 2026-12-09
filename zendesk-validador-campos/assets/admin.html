@@ -12,7 +12,7 @@
       </div>
       <div>
         <h1>Validador de Campos</h1>
-        <p class="sub">Defina o formato aceito em cada campo de ticket. O agente só consegue salvar quando os campos estão no padrão.</p>
+        <p class="sub">Defina o formato aceito nos campos do ticket e as situações em que ele não pode ser salvo. O agente só salva quando está tudo certo.</p>
       </div>
     </header>
 
@@ -40,8 +40,16 @@
         </header>
 
         <div class="corpo">
+          <section class="cartao etapa tipo-regra">
+            <label class="rotulo">O que esta regra faz?</label>
+            <div class="escolha-tipo" role="radiogroup" aria-label="Tipo de regra">
+              <label><input type="radio" name="modoRegra" value="preenchimento" checked><span><b>Validar preenchimento</b><small>Confere o formato do que o agente digitou: CEP, CPF, valor, pedido, dados bancários, solicitante…</small></span></label>
+              <label><input type="radio" name="modoRegra" value="negocio"><span><b>Regra de negócio</b><small>Bloqueia o envio numa situação. Ex.: entrega atrasada não pode ir para Em espera.</small></span></label>
+            </div>
+          </section>
+
           <section class="cartao etapa">
-            <div class="etapa-titulo"><span class="numero">1</span><div><h3>Campos</h3><p>Quais campos recebem esta validação</p></div></div>
+            <div class="etapa-titulo"><span class="numero">1</span><div><h3 id="etapa1-titulo">Campos</h3><p id="etapa1-sub">Quais campos recebem esta validação</p></div></div>
 
             <label class="rotulo">Formulários <span class="dica">deixe vazio para valer em todos</span></label>
             <div class="seletor">
@@ -51,6 +59,23 @@
             <p class="dica" id="forms-selecionados"></p>
 
             <p class="aviso info" id="info-solicitante" hidden>Esta regra verifica o <b>Solicitante</b> do ticket: ele precisa ser o cliente (usuário final). Se o agente deixar o próprio nome ou o de outro agente, o ticket não é salvo. Não é preciso marcar campos.</p>
+            <div id="bloco-banco" hidden>
+              <p class="aviso info">Confere <b>banco, agência e conta juntos</b>, com a mesma regra da Carteira do site: tamanho da agência e da conta de cada banco e cálculo do dígito (Banco do Brasil, Bradesco, Itaú e Banrisul). O agente digita o dígito colado no fim; traço e espaço são ignorados.</p>
+              <div class="grade tres">
+                <div><label class="rotulo" for="banco-campo">Campo do banco</label><select id="banco-campo"></select></div>
+                <div><label class="rotulo" for="agencia-campo">Campo da agência</label><select id="agencia-campo"></select></div>
+                <div><label class="rotulo" for="conta-campo">Campo da conta</label><select id="conta-campo"></select></div>
+              </div>
+            </div>
+
+            <div id="bloco-negocio" hidden>
+              <label class="rotulo" for="nome-regra">Nome da regra <span class="dica">aparece para o agente e no Painel</span></label>
+              <input type="text" id="nome-regra" maxlength="80" placeholder="Ex.: Entrega atrasada não pode ir para Em espera">
+              <label class="rotulo">Quando bloquear <span class="dica">bloqueia quando todas as condições acontecem ao mesmo tempo</span></label>
+              <div id="condicoes"></div>
+              <button type="button" class="btn" data-acao="add-condicao">+ Adicionar condição</button>
+            </div>
+
             <div id="bloco-campos">
             <label class="rotulo" for="busca-campo">Campos <span class="dica">marque um ou mais campos com a mesma validação</span></label>
             <div class="seletor">
@@ -96,12 +121,14 @@
           </section>
 
           <section class="cartao etapa">
-            <div class="etapa-titulo"><span class="numero">3</span><div><h3>Validação</h3><p>O formato aceito e quando validar</p></div></div>
+            <div class="etapa-titulo"><span class="numero">3</span><div><h3 id="etapa3-titulo">Validação</h3><p id="etapa3-sub">O formato aceito e quando validar</p></div></div>
 
+            <div id="bloco-tipo">
             <label class="rotulo" for="tipo">Tipo</label>
             <select id="tipo"></select>
             <p class="dica" id="exemplo-tipo"></p>
             <div id="opcoes-tipo"></div>
+            </div>
 
             <div class="interruptores" id="interruptores-campo">
               <label class="interruptor"><input type="checkbox" id="obrigatorio"><span class="trilho"></span> Obrigatório</label>
@@ -109,16 +136,21 @@
               <label class="interruptor"><input type="checkbox" id="formatar" checked><span class="trilho"></span> Padronizar o valor ao salvar (ex.: tirar pontos e traços)</label>
             </div>
 
-            <label class="rotulo">Só validar quando o ticket for salvo como <span class="dica">deixe vazio para sempre</span></label>
+            <label class="rotulo"><span id="rotulo-status">Só validar quando o ticket for salvo como</span> <span class="dica">deixe vazio para sempre</span></label>
             <div class="chips-check" id="lista-status"></div>
 
-            <label class="rotulo" for="mensagem">Mensagem para o agente <span class="dica">opcional — vazio usa a mensagem padrão abaixo</span></label>
+            <label class="rotulo" for="mensagem">Mensagem para o agente <span class="dica" id="dica-mensagem">opcional — vazio usa a mensagem padrão abaixo</span></label>
             <input type="text" id="mensagem">
           </section>
 
           <section class="cartao etapa teste" id="etapa-teste">
             <div class="etapa-titulo"><span class="numero">4</span><div><h3>Testar</h3><p>Digite um valor para ver se seria aceito</p></div></div>
             <input type="text" id="teste-valor" placeholder="Ex.: 01310-100">
+            <div class="grade tres" id="teste-banco" hidden>
+              <div><label class="rotulo" for="teste-banco-codigo">Banco</label><input type="text" id="teste-banco-codigo" placeholder="Ex.: 001"></div>
+              <div><label class="rotulo" for="teste-agencia">Agência</label><input type="text" id="teste-agencia" placeholder="Ex.: 12343"></div>
+              <div><label class="rotulo" for="teste-conta">Conta</label><input type="text" id="teste-conta" placeholder="Ex.: 123455"></div>
+            </div>
             <div id="teste-resultado" class="resultado">O resultado aparece aqui.</div>
           </section>
         </div>
