@@ -30,7 +30,7 @@ Exemplos:
 - Formulário Entrega + *Motivo - Entrega* é "Problemas durante a entrega" + *Submotivo* é "Minha entrega está atrasada" + salvar como **Em espera** → bloqueia
 - *Canal do ticket* é "Ticket novo" + *Canal de atendimento* está vazio → bloqueia (ticket manual sem canal)
 
-A regra de negócio bloqueia sempre que a situação acontece (não depende de o agente ter mexido no campo) e entra no Log, no Painel e no ranking de Agentes como as outras. A aba Inconsistências avisa quando um campo ou uma opção usada numa condição deixa de existir.
+Uma condição sobre um campo que está **escondido** no ticket (fora do formulário ou escondido por condição/app) não conta: o agente não tem como preencher, então a regra não bloqueia. A regra de negócio bloqueia sempre que a situação acontece (não depende de o agente ter mexido no campo) e entra no Log, no Painel e no ranking de Agentes como as outras. A aba Inconsistências avisa quando um campo ou uma opção usada numa condição deixa de existir.
 
 Comportamentos de segurança:
 - O app **nunca apaga nem altera valores antigos**. Um valor antigo fora do padrão (ex.: `meli_...` vindo de integração) aparece como aviso e só bloqueia se o agente mexer no campo (configurável).

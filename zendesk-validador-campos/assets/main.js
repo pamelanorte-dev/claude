@@ -105,7 +105,7 @@
     regras.forEach(function (r) {
       if (ehSolicitante(r)) return;
       if (ehBloqueio(r)) {
-        r.camposCondicao.forEach(function (id) { if (!condicao[id]) { condicao[id] = true; paths.push(pathValor(id)); } });
+        r.camposCondicao.forEach(function (id) { if (!condicao[id]) { condicao[id] = true; paths.push(pathValor(id), pathVisivel(id)); } });
         return;
       }
       paths.push(pathValor(r.campo), pathVisivel(r.campo), pathRotulo(r.campo));
@@ -134,7 +134,11 @@
         };
       }
       var brutos = {};
-      Object.keys(condicao).forEach(function (id) { brutos[id] = res[pathValor(id)]; });
+      var visiveis = {};
+      Object.keys(condicao).forEach(function (id) {
+        brutos[id] = res[pathValor(id)];
+        visiveis[id] = !erros[pathVisivel(id)] && res[pathVisivel(id)] === true;
+      });
       regras.forEach(function (r) {
         if (ehSolicitante(r)) return;
         if (ehBloqueio(r)) { campos[r.campo] = { presente: true, valor: '' }; return; }
@@ -157,6 +161,7 @@
         status: res['ticket.status'] || '',
         campos: campos,
         brutos: brutos,
+        visiveis: visiveis,
         canal: V.canalDoTicket(!res['ticket.id'], res.__via),
         agenteId: res['currentUser.id']
       };
@@ -187,7 +192,7 @@
       }
       if (ehBloqueio(r)) {
         // Regra de negócio: a situação descrita acontece -> bloqueia sempre (não depende de o agente ter mexido).
-        var acontece = V.condicoesAtendidas(r, estado.brutos, estado.canal);
+        var acontece = V.condicoesAtendidas(r, estado.brutos, estado.canal, estado.visiveis);
         lista.push({ regra: r, valor: '', resultado: acontece ? { ok: false, erro: r.mensagem } : { ok: true, valor: '' }, bloqueia: acontece });
         return;
       }

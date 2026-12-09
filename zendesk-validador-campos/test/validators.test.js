@@ -338,6 +338,9 @@ test('regra de negócio: condições e leitura', () => {
   assert.ok(!V.condicoesAtendidas(regra, { 1: 'atrasada', 2: 'email' }, 'novo'));
   assert.ok(!V.condicoesAtendidas(regra, { 1: 'outra', 2: '' }, 'novo'));
   assert.ok(!V.condicoesAtendidas(regra, { 1: 'atrasada', 2: '' }, 'email'));
+  // Campo escondido ou fora do formulário: a condição não conta e a regra não bloqueia.
+  assert.ok(!V.condicoesAtendidas(regra, { 1: 'atrasada', 2: null }, 'novo', { 1: true, 2: false }));
+  assert.ok(V.condicoesAtendidas(regra, { 1: 'atrasada', 2: null }, 'novo', { 1: true, 2: true }));
   // Múltipla escolha (lista), caixa de seleção (booleano), "não é" e "contém".
   assert.ok(V.condicoesAtendidas({ condicoes: [{ campo: '3', op: 'igual', valores: ['b'] }] }, { 3: ['a', 'b'] }, 'web'));
   assert.ok(V.condicoesAtendidas({ condicoes: [{ campo: '4', op: 'vazio' }] }, { 4: false }, 'web'));

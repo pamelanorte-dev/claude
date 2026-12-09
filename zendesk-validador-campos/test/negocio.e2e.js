@@ -219,6 +219,11 @@ const regras = [
   r = await salvar();
   assert.ok(!r.ok, 'ticket novo sem canal deveria bloquear');
   assert.strictEqual(r.msg, 'Ticket não salvo. Preencha o Canal de atendimento antes de abrir o ticket.');
+  // Canal de atendimento escondido (formulário/motivo sem o campo): o agente não tem como preencher, não bloqueia.
+  await page.evaluate((id) => { window.__visiveis[id] = false; }, CANAL);
+  r = await salvar();
+  assert.ok(r.ok, 'campo da condição escondido não deveria bloquear: ' + r.msg);
+  await page.evaluate((id) => { window.__visiveis[id] = true; }, CANAL);
   await mudar(CANAL, 'ticket_field_canais_atendimento_voz');
   r = await salvar();
   assert.ok(r.ok, 'ticket novo com canal deveria passar');

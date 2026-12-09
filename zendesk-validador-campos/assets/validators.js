@@ -472,8 +472,11 @@
    *   condicao = { campo: id | 'canal', op: 'igual'|'diferente'|'vazio'|'preenchido'|'contem', valores: [..] }
    *   valores = { idCampo: valor bruto do Zendesk }, canal = canalDoTicket(...)
    * Caixa de seleção: valores ["true"] ou ["false"].
+   * visiveis (opcional) = { idCampo: true|false }: condição sobre campo escondido ou fora do formulário
+   * não conta (o agente não tem como preencher nem ver esse campo), então a regra não bloqueia.
    */
-  function condicaoAtendida(c, valores, canal) {
+  function condicaoAtendida(c, valores, canal, visiveis) {
+    if (c.campo !== CAMPO_CANAL && visiveis && visiveis[String(c.campo)] === false) return false;
     var atual = c.campo === CAMPO_CANAL ? [canal] : listaDoValor(valores[String(c.campo)]);
     if (c.campo !== CAMPO_CANAL && typeof valores[String(c.campo)] === 'boolean') atual = [String(valores[String(c.campo)])];
     var alvo = (c.valores || []).map(String);
@@ -489,9 +492,9 @@
       default: return false;
     }
   }
-  function condicoesAtendidas(regra, valores, canal) {
+  function condicoesAtendidas(regra, valores, canal, visiveis) {
     var lista = regra.condicoes || [];
-    return lista.every(function (c) { return condicaoAtendida(c, valores || {}, canal); });
+    return lista.every(function (c) { return condicaoAtendida(c, valores || {}, canal, visiveis); });
   }
 
   var CAMPO_SOLICITANTE = 'solicitante';
