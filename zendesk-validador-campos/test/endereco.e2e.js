@@ -101,7 +101,7 @@ const regras = [{
   await page.addInitScript(mock);
   await page.addInitScript(({ regras, NATAL, ids }) => {
     window.__settings = { regras: JSON.stringify(regras), somente_alterados: true, avisar_ao_digitar: true };
-    window.__respostasCep = { '59124480': NATAL, '01310100': { data: { address: 'Avenida Paulista', neighborhood: 'Bela Vista', city: 'São Paulo', state: 'SP' }, errors: [] }, '99999999': '404', '88888888': 'erro' };
+    window.__respostasCep = { '59124480': NATAL, '01310100': { data: { address: 'Avenida Paulista', neighborhood: 'Bela Vista', city: 'São Paulo', state: 'SP' }, errors: [] }, '13000000': { data: { address: null, neighborhood: null, city: 'Campinas', state: 'SP' }, errors: [] }, '99999999': '404', '88888888': 'erro' };
     ids.forEach((id) => { window.__visiveis[id] = true; });
     window.__rotulos[ids[0]] = 'CEP';
   }, { regras, NATAL, ids: [CEP, RUA, BAIRRO, CIDADE, UF] });
@@ -137,13 +137,20 @@ const regras = [{
   assert.strictEqual((await page.evaluate(() => window.__apiCep)).length, 1, 'não consulta de novo o mesmo CEP');
   assert.ok((await salvar()).ok);
 
-  // 2) Outro CEP: não sobrescreve o que já está preenchido (padrão), só os vazios.
-  await page.evaluate((id) => { window.__campos[id] = ''; }, BAIRRO);
+  // 2) Agente troca o CEP: o endereço é trocado também.
   await mudar(CEP, '01310-100');
   await page.waitForTimeout(1800);
   c = await campos();
-  assert.strictEqual(c[RUA], 'Rua Umuarama', 'rua já preenchida não muda');
-  assert.strictEqual(c[BAIRRO], 'Bela Vista', 'bairro vazio é preenchido');
+  assert.strictEqual(c[RUA], 'Avenida Paulista', 'rua trocada pelo novo CEP');
+  assert.strictEqual(c[BAIRRO], 'Bela Vista');
+  assert.strictEqual(c[CIDADE], 'São Paulo');
+  assert.strictEqual(c[UF], 'ticket_field_sao_paulo_sp');
+  // 2b) CEP geral da cidade (sem rua): a rua que o app tinha gravado é limpa, para não ficar a do CEP anterior.
+  await mudar(CEP, '13000-000');
+  await page.waitForTimeout(1800);
+  c = await campos();
+  assert.strictEqual(c[RUA], '', 'rua do CEP anterior foi limpa');
+  assert.strictEqual(c[CIDADE], 'Campinas');
 
   // 3) CEP que a API não encontra: erro no painel e bloqueio ao salvar.
   await mudar(CEP, '99999-999');
@@ -181,12 +188,17 @@ const regras = [{
     window.__settings = { regras: JSON.stringify(regras), somente_alterados: true, avisar_ao_digitar: true };
     window.__respostasCep = { '59124480': NATAL, '99999999': '404' };
     ids.forEach((id) => { window.__visiveis[id] = true; });
-  }, { regras: [{ id: 'r2', tipo: 'endereco_cep', campos: [Number(CEP)], permitirCepNaoEncontrado: true, endereco: { estado: Number(UF_TEXTO) } }], NATAL, ids: [CEP, UF_TEXTO] });
+  }, { regras: [{ id: 'r2', tipo: 'endereco_cep', campos: [Number(CEP)], permitirCepNaoEncontrado: true, soPreencherVazios: true, endereco: { estado: Number(UF_TEXTO) } }], NATAL, ids: [CEP, UF_TEXTO] });
   await p2.goto('file://' + path.join(assets, 'iframe.html'));
   await p2.waitForSelector('.resumo, .vazio');
   await p2.evaluate(([id, v]) => { window.__campos[id] = v; window.__handlers['ticket.custom_field_' + id + '.changed'].forEach((f) => f()); }, [CEP, '59124480']);
   await p2.waitForTimeout(1800);
   assert.strictEqual(await p2.evaluate((id) => window.__campos[id], UF_TEXTO), 'RN');
+  // "Só preencher campos vazios": trocar o CEP não troca o Estado já preenchido.
+  await p2.evaluate(() => { window.__respostasCep['01310100'] = { data: { city: 'São Paulo', state: 'SP' }, errors: [] }; });
+  await p2.evaluate(([id, v]) => { window.__campos[id] = v; window.__handlers['ticket.custom_field_' + id + '.changed'].forEach((f) => f()); }, [CEP, '01310100']);
+  await p2.waitForTimeout(1800);
+  assert.strictEqual(await p2.evaluate((id) => window.__campos[id], UF_TEXTO), 'RN', 'com a opção, não troca');
   const sem = await p2.evaluate(() => window.__apiCep[0]);
   assert.ok(!sem.secure && !sem.headers, 'sem cabeçalho configurado, não usa chave');
   await p2.evaluate(([id, v]) => { window.__campos[id] = v; window.__handlers['ticket.custom_field_' + id + '.changed'].forEach((f) => f()); }, [CEP, '99999999']);

@@ -672,7 +672,7 @@
     maxCaracteres: { tipo: 'number', rotulo: 'Máximo de caracteres' },
     padrao: { tipo: 'text', rotulo: 'Expressão regular', dica: 'Ex.: ^\\d{5}-\\d{3}$' },
     flags: { tipo: 'text', rotulo: 'Flags', dica: 'Ex.: i (ignorar maiúsculas)' },
-    sobrescrever: { tipo: 'check', rotulo: 'Sobrescrever rua, bairro, cidade e estado já preenchidos (desligado: só preenche os vazios)' },
+    soPreencherVazios: { tipo: 'check', rotulo: 'Só preencher campos vazios (desligado: quando o agente troca o CEP, o endereço é trocado também)' },
     permitirCepNaoEncontrado: { tipo: 'check', rotulo: 'Aceitar CEP que a API não encontra (desligado: bloqueia o envio)' },
     cabecalhoChave: { tipo: 'text', rotulo: 'Cabeçalho da chave da API', placeholder: 'Ex.: apikey',
       dica: 'Nome do cabeçalho em que o Kong espera a chave. Para "Authorization: Bearer <chave>", escreva: Authorization: Bearer. Vazio = sem chave. A chave em si fica em Admin Center › Apps › Validador de Campos › Configurações.' },

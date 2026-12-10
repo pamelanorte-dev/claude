@@ -585,7 +585,7 @@
   var descricoes = {
     cep: { nome: 'CEP', exemplo: '01310-100', opcoes: ['mascara'] },
     endereco_cep: { nome: 'Endereço pelo CEP (preenche rua, bairro, cidade e estado)', exemplo: '59124-480',
-      opcoes: ['mascara', 'sobrescrever', 'permitirCepNaoEncontrado', 'cabecalhoChave', 'urlApi'] },
+      opcoes: ['mascara', 'soPreencherVazios', 'permitirCepNaoEncontrado', 'cabecalhoChave', 'urlApi'] },
     moeda: { nome: 'Valor (R$)', exemplo: '1.500,90', opcoes: ['mascara', 'minimo', 'maximo', 'permitirNegativo'] },
     percentual: { nome: 'Percentual', exemplo: '12,5', opcoes: ['maximo'] },
     cpf: { nome: 'CPF', exemplo: '529.982.247-25', opcoes: ['mascara'] },

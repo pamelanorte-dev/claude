@@ -116,17 +116,29 @@
     return promessa;
   }
 
-  function preencherEndereco(regra, end) {
+  var escritoPeloApp = {}; // campo -> último valor que o app gravou nele
+
+  // trocar = o CEP mudou: o endereço novo substitui o antigo (o que o app tinha gravado e não veio na resposta é limpo).
+  // Sem trocar, só preenche campos vazios.
+  function preencherEndereco(regra, end, trocar) {
     var alvos = regra.endereco || {};
     var valores = { rua: end.rua, bairro: end.bairro, cidade: end.cidade, estado: V.valorDoEstado(end.uf, regra.opcoesEstado) };
-    var chaves = Object.keys(valores).filter(function (k) { return alvos[k] && valores[k]; });
+    var chaves = Object.keys(valores).filter(function (k) { return alvos[k]; });
     if (!chaves.length) return Promise.resolve([]);
     return client.get(chaves.map(function (k) { return pathValor(alvos[k]); })).then(function (res) {
       var ajustes = {}, nomes = [];
       chaves.forEach(function (k) {
-        var atual = normalizarValor(res[pathValor(alvos[k])]).trim();
-        if (atual === valores[k] || (atual && !regra.sobrescrever)) return; // só preenche vazio, a não ser que a regra peça
-        ajustes[pathValor(alvos[k])] = valores[k];
+        var id = String(alvos[k]);
+        var atual = normalizarValor(res[pathValor(id)]).trim();
+        var novo = valores[k] || '';
+        if (!novo) {
+          // A API não trouxe essa parte (ex.: CEP geral da cidade, sem rua): limpa só o que o próprio app tinha gravado.
+          if (trocar && atual && escritoPeloApp[id] === atual) { ajustes[pathValor(id)] = ''; delete escritoPeloApp[id]; }
+          return;
+        }
+        if (atual === novo || (atual && !trocar)) return;
+        ajustes[pathValor(id)] = novo;
+        escritoPeloApp[id] = novo;
         nomes.push(ROTULO_ENDERECO[k]);
       });
       return Object.keys(ajustes).length ? client.set(ajustes).then(function () { return nomes; }) : nomes;
@@ -142,7 +154,9 @@
       var chave = r.regraId + '|' + r.campo;
       if (res.status !== 'ok' || preenchidoPara[chave] === cep) return res;
       preenchidoPara[chave] = cep;
-      return preencherEndereco(r, res.endereco).then(function (nomes) {
+      // CEP alterado pelo agente: troca o endereço (a não ser que a regra peça só para preencher vazios).
+      var trocar = r.sobrescrever || (item.alterado && !r.soPreencherVazios);
+      return preencherEndereco(r, res.endereco, trocar).then(function (nomes) {
         if (avisar && nomes.length) client.invoke('notify', 'Endereço preenchido pelo CEP: ' + nomes.join(', ') + '.', 'notice');
         return res;
       });
@@ -153,7 +167,7 @@
   function prepararEnderecos() {
     if (!regras.some(ehEndereco)) return Promise.resolve();
     return lerTicket().then(function (estado) {
-      var itens = avaliar(estado).filter(function (i) { return ehEndereco(i.regra) && (i.alterado || !i.regra.sobrescrever); });
+      var itens = avaliar(estado).filter(function (i) { return ehEndereco(i.regra); });
       if (!itens.length) return;
       var trabalho = Promise.all(itens.map(function (i) { return processarEndereco(i, false); }));
       return Promise.race([trabalho, new Promise(function (ok) { setTimeout(ok, 6000); })]);

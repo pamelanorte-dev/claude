@@ -745,7 +745,7 @@
       prefixos: 'Letras aceitas no início', minDigitos: 'Mínimo de dígitos', maxDigitos: 'Máximo de dígitos',
       minCaracteres: 'Mínimo de caracteres', maxCaracteres: 'Máximo de caracteres', regex: 'Expressão regular',
       maxDigitosAgencia: 'Máximo de números na agência', maxDigitosConta: 'Máximo de números na conta',
-      endereco: 'Campos do endereço', enderecos: 'CEPs e campos do endereço', sobrescrever: 'Sobrescrever endereço já preenchido', permitirCepNaoEncontrado: 'Aceitar CEP não encontrado',
+      endereco: 'Campos do endereço', enderecos: 'CEPs e campos do endereço', sobrescrever: 'Sobrescrever endereço já preenchido', soPreencherVazios: 'Só preencher campos vazios', permitirCepNaoEncontrado: 'Aceitar CEP não encontrado',
       cabecalhoChave: 'Cabeçalho da chave da API', urlApi: 'Endereço da API'
     };
     var IGNORAR = { id: true, nomes: true, opcoesEstado: true };
