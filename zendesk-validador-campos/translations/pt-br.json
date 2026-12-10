@@ -16,6 +16,10 @@
       "avisar_ao_digitar": {
         "label": "Avisar enquanto o agente digita",
         "helpText": "Mostra uma notificação quando o agente para de digitar e o valor está fora do padrão."
+      },
+      "chave_api_endereco": {
+        "label": "Chave da API de endereço (CEP)",
+        "helpText": "Chave de acesso do Zendesk na rota de endereço do Kong. Fica guardada de forma segura: não aparece para os agentes nem na tela do app. Deixe vazio se a rota não pedir chave."
       }
     }
   }

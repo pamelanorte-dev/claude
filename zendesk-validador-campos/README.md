@@ -38,6 +38,17 @@ Comportamentos de segurança:
 - Se a configuração estiver quebrada ou o app der erro, **ele não trava o agente**.
 - A tela de admin detecta se outra pessoa alterou as regras ao mesmo tempo e não sobrescreve.
 
+## Endereço pelo CEP
+
+Tipo de regra **Endereço pelo CEP**: quando o agente digita um CEP válido, o app consulta a API de endereço do Kong (`https://apis.redekasa.com/support/user/v1/mm/address/by-zipcode/{cep}`) e preenche **Rua, Bairro, Cidade e Estado** nos campos escolhidos na regra.
+
+- Só preenche campos **vazios** (opção *Sobrescrever* para trocar os preenchidos). Estado em lista suspensa recebe a opção da UF (ex.: "Rio Grande do Norte - RN"); em campo de texto recebe a UF.
+- CEP que a API **não encontra** bloqueia o envio (opção *Aceitar CEP que a API não encontra* para não bloquear). O formato do CEP é conferido como na regra de CEP.
+- Se a API **falhar ou demorar**, o agente não é travado: só não preenche. No salvamento, o app espera no máximo 6 segundos pela consulta.
+- **Chave:** se a rota pedir chave, informe o nome do cabeçalho na regra (ex.: `apikey` ou `Authorization: Bearer`) e cole a chave em Admin Center › Apps e integrações › Apps do Zendesk Support › Validador de Campos › **Configurações** › *Chave da API de endereço*. Ela é uma configuração segura: não aparece para agentes nem na tela do app, e o Zendesk a injeta na chamada.
+- As chamadas saem dos **servidores do Zendesk** (proxy do app), não do computador do agente. O domínio `apis.redekasa.com` está liberado no `manifest.json`; outro domínio precisa ser adicionado lá.
+- O botão **Consultar este CEP na API** (etapa 4 do editor) faz a consulta de verdade, para conferir acesso e resposta.
+
 ## Acompanhamento (abas da tela de admin)
 
 | Aba | O que mostra |

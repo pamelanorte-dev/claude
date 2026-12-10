@@ -16,6 +16,10 @@
       "avisar_ao_digitar": {
         "label": "Warn while typing",
         "helpText": "Shows a notification when the agent stops typing and the value is invalid."
+      },
+      "chave_api_endereco": {
+        "label": "Address API key (ZIP code)",
+        "helpText": "Zendesk access key for the address route. Stored securely; agents never see it. Leave empty if the route needs no key."
       }
     }
   }

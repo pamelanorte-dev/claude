@@ -348,6 +348,10 @@
       if (r.obrigatorio) extras.push('obrigatório');
       if (r.mascara) extras.push('com máscara');
       if (r.prefixos && r.prefixos.length) extras.push('aceita ' + r.prefixos.join('/') + ' no início');
+      if (r.tipo === 'endereco_cep' && r.endereco) {
+        var rot = { rua: 'rua', bairro: 'bairro', cidade: 'cidade', estado: 'estado' };
+        extras.push('preenche ' + Object.keys(rot).filter(function (k) { return r.endereco[k]; }).map(function (k) { return rot[k]; }).join(', '));
+      }
       if (r.minDigitos || r.maxDigitos) extras.push(r.minDigitos === r.maxDigitos ? r.minDigitos + ' dígitos' : (r.minDigitos || 0) + '–' + (r.maxDigitos || '∞') + ' dígitos');
       if (r.bloquearEnchimento === false && r.tipo !== 'solicitante_cliente') extras.push('aceita "-"');
       if (r.somenteProprioAgente) extras.push('só quando é o próprio agente');
@@ -472,6 +476,7 @@
     else if (acao === 'excluir') excluir(i);
     else if (acao === 'fechar') fecharEditor();
     else if (acao === 'importar') importar();
+    else if (acao === 'testar-api-cep') testarApiCep();
     else if (acao === 'ir-saude') irPara('saude');
     else if (acao === 'add-condicao') {
       estado.condicoes.push({ campo: '', op: 'igual', valores: [], busca: '' });
@@ -656,6 +661,12 @@
     maxCaracteres: { tipo: 'number', rotulo: 'Máximo de caracteres' },
     padrao: { tipo: 'text', rotulo: 'Expressão regular', dica: 'Ex.: ^\\d{5}-\\d{3}$' },
     flags: { tipo: 'text', rotulo: 'Flags', dica: 'Ex.: i (ignorar maiúsculas)' },
+    sobrescrever: { tipo: 'check', rotulo: 'Sobrescrever rua, bairro, cidade e estado já preenchidos (desligado: só preenche os vazios)' },
+    permitirCepNaoEncontrado: { tipo: 'check', rotulo: 'Aceitar CEP que a API não encontra (desligado: bloqueia o envio)' },
+    cabecalhoChave: { tipo: 'text', rotulo: 'Cabeçalho da chave da API', placeholder: 'Ex.: apikey',
+      dica: 'Nome do cabeçalho em que o Kong espera a chave. Para "Authorization: Bearer <chave>", escreva: Authorization: Bearer. Vazio = sem chave. A chave em si fica em Admin Center › Apps › Validador de Campos › Configurações.' },
+    urlApi: { tipo: 'text', rotulo: 'Endereço da API', placeholder: '',
+      dica: 'Use {cep} no lugar do CEP. Vazio = rota padrão do Kong (apis.redekasa.com). Outro domínio precisa ser liberado no app.' },
     maxDigitosAgencia: { tipo: 'number', rotulo: 'Máximo de números na agência', dica: 'Agência + dígito. Vazio = 5, como no site.' },
     maxDigitosConta: { tipo: 'number', rotulo: 'Máximo de números na conta', dica: 'Conta + dígito. Vazio = 13, como no site.' },
     somenteProprioAgente: { tipo: 'check', rotulo: 'Só bloquear quando o solicitante for o próprio agente que está salvando (outros agentes como solicitante são aceitos)' }
@@ -670,7 +681,10 @@
     var tipo = $('tipo').value;
     var sol = !negocio && tipo === 'solicitante_cliente';
     var banco = !negocio && tipo === 'dados_bancarios';
-    $('bloco-campos').hidden = sol || banco || negocio;
+    var endereco = !negocio && tipo === 'endereco_cep';
+    $('bloco-campos').hidden = sol || banco || negocio || endereco;
+    $('bloco-endereco').hidden = !endereco;
+    $('teste-api-linha').hidden = !endereco;
     $('info-solicitante').hidden = !sol;
     $('bloco-banco').hidden = !banco;
     $('bloco-negocio').hidden = !negocio;
@@ -685,7 +699,7 @@
     $('teste-banco').hidden = !banco;
     $('etapa1-titulo').textContent = negocio ? 'Situação' : 'Campos';
     $('etapa1-sub').textContent = negocio ? 'Em quais formulários e em qual situação o envio é bloqueado'
-      : banco ? 'Onde ficam banco, agência e conta' : 'Quais campos recebem esta validação';
+      : banco ? 'Onde ficam banco, agência e conta' : endereco ? 'O campo do CEP e onde gravar o endereço' : 'Quais campos recebem esta validação';
     $('etapa3-titulo').textContent = negocio ? 'Bloqueio' : 'Validação';
     $('etapa3-sub').textContent = negocio ? 'Quando bloquear e o que o agente vê' : 'O formato aceito e quando validar';
     $('rotulo-status').textContent = negocio ? 'Bloquear quando o ticket for salvo como' : 'Só validar quando o ticket for salvo como';
@@ -720,6 +734,66 @@
     $('banco-campo').innerHTML = opcoes(['tagger', 'text', 'integer'], c[0], /^banco$/i);
     $('agencia-campo').innerHTML = opcoes(TIPOS_DE_CAMPO, c[1], /ag[eê]ncia/i);
     $('conta-campo').innerHTML = opcoes(TIPOS_DE_CAMPO, c[2], /^conta( corrente)?\b/i);
+  }
+
+  // ------------------------------------------------------------ editor: endereço pelo CEP
+
+  function preencherSelectsEndereco(regra) {
+    var todosAtivos = Object.keys(estado.camposPorId).map(function (id) { return estado.camposPorId[id]; })
+      .filter(function (c) { return c.active; }).sort(porNome);
+    var alvos = (regra && regra.endereco) || {};
+    var nova = !regra;
+    function opcoes(tipos, selecionado, padrao, textoVazio) {
+      var lista = todosAtivos.filter(function (c) { return tipos.indexOf(c.type) >= 0; });
+      var escolhido = selecionado ? String(selecionado) : '';
+      if (!escolhido && nova && padrao) {
+        var achado = lista.filter(function (c) { return padrao.test(c.title); })[0];
+        if (achado) escolhido = String(achado.id);
+      }
+      return '<option value="">' + textoVazio + '</option>' + lista.map(function (c) {
+        return '<option value="' + c.id + '"' + (String(c.id) === escolhido ? ' selected' : '') + '>' + esc(c.title) + ' · ' + c.id + '</option>';
+      }).join('');
+    }
+    var TEXTO = ['text', 'textarea'];
+    $('end-cep').innerHTML = opcoes(TIPOS_DE_CAMPO, regra && regra.campos && regra.campos[0], /^cep$/i, 'Escolha o campo…');
+    $('end-rua').innerHTML = opcoes(TEXTO, alvos.rua, /^(rua|logradouro)$/i, 'Não preencher');
+    $('end-bairro').innerHTML = opcoes(TEXTO, alvos.bairro, /^bairro$/i, 'Não preencher');
+    $('end-cidade').innerHTML = opcoes(TEXTO, alvos.cidade, /^cidade$/i, 'Não preencher');
+    $('end-estado').innerHTML = opcoes(TEXTO.concat(['tagger']), alvos.estado, /^estado( \(uf\))?$|^uf$/i, 'Não preencher');
+  }
+
+  function testarApiCep() {
+    var saida = $('teste-resultado');
+    var regra = regraDoFormulario();
+    var cep = $('teste-valor').value.replace(/\D/g, '');
+    if (cep.length !== 8) { saida.className = 'resultado erro'; saida.textContent = 'Digite um CEP com 8 números acima.'; return; }
+    var req = { url: (regra.urlApi || V.URL_CEP_PADRAO).replace('{cep}', cep), type: 'GET', dataType: 'json', cors: false, timeout: 10000 };
+    if (regra.cabecalhoChave) {
+      var partes = String(regra.cabecalhoChave).split(':');
+      var prefixo = partes.length > 1 ? partes.slice(1).join(':').trim() : '';
+      req.secure = true;
+      req.headers = {};
+      req.headers[partes[0].trim()] = (prefixo ? prefixo + ' ' : '') + '{{setting.chave_api_endereco}}';
+    }
+    saida.className = 'resultado';
+    saida.textContent = 'Consultando…';
+    client.request(req).then(function (d) {
+      if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { /* sem JSON */ } }
+      var end = V.enderecoDaResposta(d);
+      if (!end.encontrado) { saida.className = 'resultado erro'; saida.textContent = '✕ A API respondeu, mas não encontrou esse CEP. O envio seria bloqueado.'; return; }
+      var estadoVal = V.valorDoEstado(end.uf, regra.opcoesEstado);
+      saida.className = 'resultado ok';
+      saida.textContent = '✓ Encontrado — Rua: ' + (end.rua || '(vazio)') + ' · Bairro: ' + (end.bairro || '(vazio)') +
+        ' · Cidade: ' + (end.cidade || '(vazio)') + ' · Estado: ' + (end.uf || '(vazio)') +
+        (regra.endereco && regra.endereco.estado && regra.opcoesEstado ? (estadoVal ? ' (opção da lista: ' + estadoVal + ')' : ' (nenhuma opção da lista de estados para ' + end.uf + ')') : '');
+    }, function (e) {
+      var st = e && e.status;
+      saida.className = 'resultado erro';
+      saida.textContent = st === 404 || st === 422
+        ? '✕ A API não encontrou esse CEP (' + st + '). O envio seria bloqueado.'
+        : '✕ Não foi possível consultar a API' + (st ? ' (erro ' + st + ')' : '') + ': ' + mensagemErroApi(e) +
+          (st === 401 || st === 403 ? '. Confira o cabeçalho e a chave, e se o Kong já liberou o Zendesk.' : '. Nos tickets, o agente não seria travado.');
+    });
   }
 
   // ------------------------------------------------------------ editor: condições da regra de negócio
@@ -876,7 +950,8 @@
       } else {
         var valor = Array.isArray(v) ? v.join(', ') : (v === undefined ? '' : v);
         campos += '<div><label class="rotulo">' + esc(o.rotulo) + '</label>' +
-          '<input type="' + (o.tipo === 'number' ? 'number' : 'text') + '" data-opcao="' + k + '" data-tipo="' + o.tipo + '" value="' + esc(valor) + '">' +
+          '<input type="' + (o.tipo === 'number' ? 'number' : 'text') + '" data-opcao="' + k + '" data-tipo="' + o.tipo + '" value="' + esc(valor) + '"' +
+            (k === 'urlApi' ? ' placeholder="' + esc(V.URL_CEP_PADRAO) + '"' : o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '') + '>' +
           (o.dica ? '<p class="dica">' + esc(o.dica) + '</p>' : '') + '</div>';
       }
     });
@@ -930,6 +1005,7 @@
     if (negocio && !estado.condicoes.length) estado.condicoes.push({ campo: '', op: 'igual', valores: [], busca: '' });
     renderCondicoes();
     preencherSelectsBanco(regra.tipo === 'dados_bancarios' ? regra.campos : null);
+    preencherSelectsEndereco(regra.tipo === 'endereco_cep' ? regra : null);
     ['teste-banco-codigo', 'teste-agencia', 'teste-conta'].forEach(function (id) { $(id).value = ''; });
     $('tipo').value = negocio ? 'cep' : (regra.tipo || 'cep');
     estado.tipoAnterior = $('tipo').value;
@@ -1013,6 +1089,22 @@
       r.bloquearEnchimento = undefined;
       if (estado.editando >= 0 && estado.regras[estado.editando].ativo === false) r.ativo = false;
       return r;
+    }
+    if (r.tipo === 'endereco_cep') {
+      r.campos = $('end-cep').value ? [Number($('end-cep').value)] : [];
+      r.endereco = {};
+      r.nomes = {};
+      r.camposNumericos = [];
+      ['rua', 'bairro', 'cidade', 'estado'].forEach(function (k) { var v = $('end-' + k).value; if (v) r.endereco[k] = Number(v); });
+      r.campos.concat(Object.keys(r.endereco).map(function (k) { return r.endereco[k]; })).forEach(function (id) {
+        var f = estado.camposPorId[String(id)];
+        if (f) r.nomes[String(id)] = f.title;
+      });
+      var fc = estado.camposPorId[String(r.campos[0])];
+      if (fc && (fc.type === 'integer' || fc.type === 'decimal')) r.camposNumericos = r.campos.slice();
+      var fe = r.endereco.estado && estado.camposPorId[String(r.endereco.estado)];
+      r.opcoesEstado = fe && fe.type === 'tagger' ? V.opcoesDeEstado(fe.custom_field_options) : undefined;
+      r.bloquearEnchimento = undefined;
     }
     if (r.tipo === 'dados_bancarios') {
       r.campos = [$('banco-campo').value, $('agencia-campo').value, $('conta-campo').value].filter(Boolean).map(Number);
@@ -1104,6 +1196,10 @@
     if (regra.tipo === 'bloqueio') {
       if (!regra.nomeRegra) { erroEditor('Dê um nome para a regra.'); $('nome-regra').focus(); return; }
       if (estado.condicoes.some(function (c) { return !c.campo; })) { erroEditor('Escolha o campo de todas as condições (ou remova as vazias).'); return; }
+    } else if (regra.tipo === 'endereco_cep') {
+      if (!regra.campos.length) { erroEditor('Escolha o campo do CEP.'); return; }
+      if (!Object.keys(regra.endereco).length) { erroEditor('Escolha pelo menos um campo para preencher (rua, bairro, cidade ou estado).'); return; }
+      if (Object.keys(regra.endereco).some(function (k) { return regra.endereco[k] === regra.campos[0]; })) { erroEditor('O campo do CEP não pode receber o endereço.'); return; }
     } else if (regra.tipo === 'dados_bancarios') {
       var distintos = regra.campos.filter(function (id, k) { return regra.campos.indexOf(id) === k; });
       if (regra.campos.length !== 3 || distintos.length !== 3) { erroEditor('Escolha três campos diferentes para banco, agência e conta.'); return; }

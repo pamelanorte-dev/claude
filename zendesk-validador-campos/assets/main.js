@@ -77,6 +77,87 @@
   function ehSolicitante(r) { return r.tipo === 'solicitante_cliente'; }
   function ehBloqueio(r) { return r.tipo === 'bloqueio'; }
   function ehBanco(r) { return r.tipo === 'dados_bancarios'; }
+  function ehEndereco(r) { return r.tipo === 'endereco_cep'; }
+
+  // ------------------------------------------------------------ endereço pelo CEP
+  // Consulta a API de endereço (rota do Kong) e preenche rua, bairro, cidade e estado.
+  // Se a API falhar ou demorar, o agente não é travado: só não preenche.
+  var cacheCep = {};       // cep -> promessa de { status: 'ok' | 'inexistente' | 'falha', endereco }
+  var statusCep = {};      // cep -> status já conhecido (usado na validação, que é síncrona)
+  var preenchidoPara = {}; // regra -> último CEP já preenchido (não repete a cada mudança)
+  var ROTULO_ENDERECO = { rua: 'Rua', bairro: 'Bairro', cidade: 'Cidade', estado: 'Estado' };
+
+  function soDigitos(v) { return String(v || '').replace(/\D/g, ''); }
+
+  function consultarCep(regra, cep) {
+    if (cacheCep[cep]) return cacheCep[cep];
+    var req = { url: (regra.urlApi || V.URL_CEP_PADRAO).replace('{cep}', encodeURIComponent(cep)), type: 'GET',
+      dataType: 'json', cors: false, timeout: 8000 };
+    if (regra.cabecalhoChave) {
+      // "apikey" -> apikey: <chave>   ·   "Authorization: Bearer" -> Authorization: Bearer <chave>
+      var partes = String(regra.cabecalhoChave).split(':');
+      var prefixo = partes.length > 1 ? partes.slice(1).join(':').trim() : '';
+      req.secure = true;
+      req.headers = {};
+      req.headers[partes[0].trim()] = (prefixo ? prefixo + ' ' : '') + '{{setting.chave_api_endereco}}';
+    }
+    var promessa = client.request(req).then(function (d) {
+      if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { /* resposta sem JSON */ } }
+      var end = V.enderecoDaResposta(d);
+      return end.encontrado ? { status: 'ok', endereco: end } : { status: 'inexistente' };
+    }, function (e) {
+      var st = e && e.status;
+      if (st === 404 || st === 422) return { status: 'inexistente' };
+      console.warn('[Validador de Campos] consulta de CEP falhou', e);
+      delete cacheCep[cep]; // tenta de novo na próxima mudança
+      return { status: 'falha' };
+    }).then(function (r) { statusCep[cep] = r.status; return r; });
+    cacheCep[cep] = promessa;
+    return promessa;
+  }
+
+  function preencherEndereco(regra, end) {
+    var alvos = regra.endereco || {};
+    var valores = { rua: end.rua, bairro: end.bairro, cidade: end.cidade, estado: V.valorDoEstado(end.uf, regra.opcoesEstado) };
+    var chaves = Object.keys(valores).filter(function (k) { return alvos[k] && valores[k]; });
+    if (!chaves.length) return Promise.resolve([]);
+    return client.get(chaves.map(function (k) { return pathValor(alvos[k]); })).then(function (res) {
+      var ajustes = {}, nomes = [];
+      chaves.forEach(function (k) {
+        var atual = normalizarValor(res[pathValor(alvos[k])]).trim();
+        if (atual === valores[k] || (atual && !regra.sobrescrever)) return; // só preenche vazio, a não ser que a regra peça
+        ajustes[pathValor(alvos[k])] = valores[k];
+        nomes.push(ROTULO_ENDERECO[k]);
+      });
+      return Object.keys(ajustes).length ? client.set(ajustes).then(function () { return nomes; }) : nomes;
+    });
+  }
+
+  function processarEndereco(item, avisar) {
+    var r = item.regra;
+    if (!item.resultado.ok || !item.valor.trim()) return Promise.resolve(null);
+    var cep = soDigitos(item.valor);
+    if (cep.length !== 8) return Promise.resolve(null);
+    return consultarCep(r, cep).then(function (res) {
+      if (res.status !== 'ok' || preenchidoPara[r.regraId] === cep) return res;
+      preenchidoPara[r.regraId] = cep;
+      return preencherEndereco(r, res.endereco).then(function (nomes) {
+        if (avisar && nomes.length) client.invoke('notify', 'Endereço preenchido pelo CEP: ' + nomes.join(', ') + '.', 'notice');
+        return res;
+      });
+    }).catch(function (e) { console.warn('[Validador de Campos] não foi possível preencher o endereço', e); return null; });
+  }
+
+  // No salvamento: consulta os CEPs ainda não consultados (até 6 s), para preencher e barrar CEP inexistente.
+  function prepararEnderecos() {
+    if (!regras.some(ehEndereco)) return Promise.resolve();
+    return lerTicket().then(function (estado) {
+      var itens = avaliar(estado).filter(function (i) { return ehEndereco(i.regra) && (i.alterado || !i.regra.sobrescrever); });
+      if (!itens.length) return;
+      var trabalho = Promise.all(itens.map(function (i) { return processarEndereco(i, false); }));
+      return Promise.race([trabalho, new Promise(function (ok) { setTimeout(ok, 6000); })]);
+    }).catch(function () { /* nunca trava o salvamento */ });
+  }
   function nomeDaRegra(r) {
     if (ehSolicitante(r)) return 'Solicitante';
     if (ehBloqueio(r)) return r.nomeRegra || 'Regra de negócio';
@@ -218,9 +299,13 @@
       }
       var res = V.validar(valor, r);
       var alterado = !(r.campo in valoresIniciais) || valoresIniciais[r.campo] !== valor;
+      if (ehEndereco(r) && res.ok && valor.trim() && !r.permitirCepNaoEncontrado && statusCep[soDigitos(valor)] === 'inexistente') {
+        res = { ok: false, erro: r.mensagem || 'CEP não encontrado. Confira o número digitado.' };
+      }
       lista.push({
         regra: r,
         valor: valor,
+        alterado: alterado,
         resultado: res,
         // Valor antigo inválido (ex.: vindo de integração) só bloqueia se o agente mexer nele.
         bloqueia: !res.ok && (alterado || !opcoes.somenteAlterados)
@@ -327,13 +412,26 @@
         } else if (regra.formatar && item.valor.trim() && item.resultado.valor !== item.valor) {
           client.set(pathValor(regra.campo), item.resultado.valor);
         }
+        if (ehEndereco(regra) && item.resultado.ok) {
+          processarEndereco(item, true).then(function (res) {
+            if (!res || res.status !== 'inexistente') return;
+            // CEP com formato certo, mas que não existe: mostra o erro na hora.
+            atualizar().then(function (l) {
+              var it = l.filter(function (i) { return i.regra === regra; })[0];
+              if (it && !it.resultado.ok && it.bloqueia && opcoes.avisarAoDigitar) {
+                ultimoAviso[regra.campo] = it.valor;
+                client.invoke('notify', nomeDaRegra(regra) + ': ' + it.resultado.erro, 'error');
+              }
+            });
+          });
+        }
       });
     }, 1200);
   }
 
   function aoSalvar() {
     if (erroConfig || !regras.length) return true;
-    return lerTicket().then(function (estado) {
+    return prepararEnderecos().then(lerTicket).then(function (estado) {
       var lista = avaliar(estado);
       render(lista);
       marcarCampos(lista);

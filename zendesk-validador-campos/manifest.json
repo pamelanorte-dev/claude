@@ -21,7 +21,7 @@
       }
     }
   },
-  "version": "1.6.0",
+  "version": "1.7.0",
   "frameworkVersion": "2.0",
   "parameters": [
     {
@@ -45,6 +45,15 @@
       "type": "hidden",
       "required": false,
       "default": ""
+    },
+    {
+      "name": "chave_api_endereco",
+      "type": "text",
+      "secure": true,
+      "required": false
     }
+  ],
+  "domainWhitelist": [
+    "apis.redekasa.com"
   ]
 }

@@ -38,6 +38,49 @@
     return ok(regra.mascara ? d.slice(0, 5) + '-' + d.slice(5) : d);
   }
 
+  // ------------------------------------------------- Endereço pelo CEP
+  // O CEP é conferido como na regra de CEP; a consulta à API e o preenchimento ficam no app do ticket.
+  var URL_CEP_PADRAO = 'https://apis.redekasa.com/support/user/v1/mm/address/by-zipcode/{cep}';
+  var UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
+    'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
+
+  // Lê a resposta da API de endereço: { data: { address, neighborhood, city, state, zipcode }, errors: [] }.
+  function enderecoDaResposta(resp) {
+    var d = resp && typeof resp === 'object' ? (resp.data !== undefined ? resp.data : resp) : null;
+    if (Array.isArray(d)) d = d[0];
+    if (!d || typeof d !== 'object') return { encontrado: false };
+    var limpo = function (x) { return x === null || x === undefined ? '' : String(x).trim(); };
+    var end = {
+      encontrado: false,
+      rua: limpo(d.address || d.street || d.logradouro),
+      bairro: limpo(d.neighborhood || d.bairro),
+      cidade: limpo(d.city || d.cidade || d.localidade),
+      uf: limpo(d.state || d.uf).toUpperCase(),
+      cep: limpo(d.zipcode || d.cep).replace(/\D/g, '')
+    };
+    end.encontrado = !!(end.cidade || end.rua || end.uf);
+    return end;
+  }
+
+  // Valor do campo Estado: lista suspensa usa a opção da UF (ex.: "Rio Grande do Norte - RN"); texto recebe a UF.
+  function valorDoEstado(uf, opcoesEstado) {
+    if (!uf) return '';
+    if (opcoesEstado && typeof opcoesEstado === 'object') return opcoesEstado[uf] || '';
+    return uf;
+  }
+
+  // Liga cada UF à opção de uma lista suspensa de estados, pelo nome ("Acre - AC") ou pela tag ("..._ac").
+  function opcoesDeEstado(opcoes) {
+    var mapa = {};
+    (opcoes || []).forEach(function (o) {
+      var nome = String(o.name || ''), valor = String(o.value || '');
+      var m = /(?:^|[\s\-(\/])([A-Za-z]{2})\)?\s*$/.exec(nome) || /_([a-z]{2})$/i.exec(valor) || /^([A-Za-z]{2})$/.exec(nome);
+      var uf = m ? m[1].toUpperCase() : '';
+      if (UFS.indexOf(uf) >= 0 && !mapa[uf]) mapa[uf] = valor;
+    });
+    return mapa;
+  }
+
   // ------------------------------------------------------ CPF / CNPJ
   function cpfValido(d) {
     if (d.length !== 11 || todosIguais(d)) return false;
@@ -257,6 +300,7 @@
 
   var tipos = {
     cep: cep,
+    endereco_cep: cep,
     cpf: cpf,
     cnpj: cnpj,
     cpf_cnpj: cpfCnpj,
@@ -538,6 +582,8 @@
   // Descrição de cada tipo, usada na tela de admin.
   var descricoes = {
     cep: { nome: 'CEP', exemplo: '01310-100', opcoes: ['mascara'] },
+    endereco_cep: { nome: 'Endereço pelo CEP (preenche rua, bairro, cidade e estado)', exemplo: '59124-480',
+      opcoes: ['mascara', 'sobrescrever', 'permitirCepNaoEncontrado', 'cabecalhoChave', 'urlApi'] },
     moeda: { nome: 'Valor (R$)', exemplo: '1.500,90', opcoes: ['mascara', 'minimo', 'maximo', 'permitirNegativo'] },
     percentual: { nome: 'Percentual', exemplo: '12,5', opcoes: ['maximo'] },
     cpf: { nome: 'CPF', exemplo: '529.982.247-25', opcoes: ['mascara'] },
@@ -641,6 +687,14 @@
         r.formatar = false;
         delete r.camposNumericos;
       } else if (!Array.isArray(r.campos) || !r.campos.length) throw new Error('Regra #' + (i + 1) + ' sem campos.');
+      if (r.tipo === 'endereco_cep') {
+        if (r.campos.length !== 1) throw new Error('Regra #' + (i + 1) + ': escolha só o campo do CEP.');
+        var alvos = r.endereco && typeof r.endereco === 'object' ? r.endereco : {};
+        if (!['rua', 'bairro', 'cidade', 'estado'].some(function (k) { return alvos[k]; })) {
+          throw new Error('Regra #' + (i + 1) + ': escolha pelo menos um campo para preencher (rua, bairro, cidade ou estado).');
+        }
+        if (r.urlApi && String(r.urlApi).indexOf('{cep}') < 0) throw new Error('Regra #' + (i + 1) + ': o endereço da API precisa ter {cep} no lugar do CEP.');
+      }
       if (r.tipo === 'dados_bancarios') {
         if (r.campos.length !== 3) throw new Error('Regra #' + (i + 1) + ': escolha os campos de banco, agência e conta.');
         delete r.camposNumericos;
@@ -735,7 +789,7 @@
 
   // Mensagem padrão de erro de cada tipo (para mostrar como exemplo na tela de admin).
   function mensagemPadrao(tipo) {
-    var exemplos = { cep: 'abc', moeda: 'abc', percentual: 'abc', cpf: 'abc', cnpj: 'abc', cpf_cnpj: 'abc',
+    var exemplos = { cep: 'abc', endereco_cep: 'abc', moeda: 'abc', percentual: 'abc', cpf: 'abc', cnpj: 'abc', cpf_cnpj: 'abc',
       telefone: 'abc', pedido: 'abc', sku_quantidade: 'abc', numero: 'abc', email: 'abc', texto: '', regex: '' };
     if (!tipos[tipo] || !exemplos[tipo]) return '';
     var r = tipos[tipo](exemplos[tipo], { prefixos: ['R'] });
@@ -748,6 +802,10 @@
     validarBanco: validarBanco,
     codigoDoBanco: codigoDoBanco,
     BANCOS: BANCOS,
+    URL_CEP_PADRAO: URL_CEP_PADRAO,
+    enderecoDaResposta: enderecoDaResposta,
+    valorDoEstado: valorDoEstado,
+    opcoesDeEstado: opcoesDeEstado,
     condicoesAtendidas: condicoesAtendidas,
     canalDoTicket: canalDoTicket,
     CANAIS: CANAIS,

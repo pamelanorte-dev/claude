@@ -23,7 +23,7 @@
   var TIPOS_DE_CAMPO_ACEITOS = ['text', 'textarea', 'integer', 'decimal', 'regexp'];
   var NOMES_TIPO = { tagger: 'Lista suspensa', multiselect: 'Múltipla escolha', checkbox: 'Caixa de seleção',
     date: 'Data', lookup: 'Relacionamento', partialcreditcard: 'Cartão de crédito' };
-  var PERDEM_ZERO = ['cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido', 'dados_bancarios'];
+  var PERDEM_ZERO = ['cep', 'endereco_cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido', 'dados_bancarios'];
   var CAMPO_SOLICITANTE = 'solicitante';
 
   function s(v) { return String(v); }
@@ -118,6 +118,20 @@
               'Campos Numéricos do Zendesk apagam zeros à esquerda' + (r.tipo === 'pedido' ? ' e não aceitam a letra R' : '') + '. Prefira um campo de Texto.');
           }
         });
+        // Endereço pelo CEP: os campos que recebem rua, bairro, cidade e estado também precisam existir.
+        if (r.tipo === 'endereco_cep' && r.endereco) {
+          var ROT = { rua: 'Rua', bairro: 'Bairro', cidade: 'Cidade', estado: 'Estado' };
+          Object.keys(ROT).forEach(function (k) {
+            var alvo = r.endereco[k] ? s(r.endereco[k]) : '';
+            if (!alvo) return;
+            var ca = campos[alvo];
+            if (!ca) add('erro', i, alvo, 'Campo de ' + ROT[k] + ' excluído (' + alvo + ')', 'O endereço não é mais preenchido nesse campo. Escolha outro na regra.');
+            else if (ca.active === false) add('aviso', i, alvo, 'Campo de ' + ROT[k] + ' desativado: ' + ca.title, '');
+            else if (k === 'estado' && ca.type === 'tagger' && !(r.opcoesEstado && Object.keys(r.opcoesEstado).length)) {
+              add('aviso', i, alvo, 'Estado sem opções ligadas às UFs', 'Abra a regra e salve de novo para o app reconhecer as opções da lista de estados.');
+            }
+          });
+        }
         if (ativa && ids.length && !camposOk) {
           add('erro', i, null, 'A regra não valida nenhum campo', 'Todos os campos dela foram excluídos, desativados ou mudaram de tipo.');
         }

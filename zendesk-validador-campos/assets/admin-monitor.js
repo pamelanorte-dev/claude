@@ -744,9 +744,11 @@
       mascara: 'Gravar com máscara', permitirNegativo: 'Aceitar negativos', minimo: 'Valor mínimo', maximo: 'Valor máximo',
       prefixos: 'Letras aceitas no início', minDigitos: 'Mínimo de dígitos', maxDigitos: 'Máximo de dígitos',
       minCaracteres: 'Mínimo de caracteres', maxCaracteres: 'Máximo de caracteres', regex: 'Expressão regular',
-      maxDigitosAgencia: 'Máximo de números na agência', maxDigitosConta: 'Máximo de números na conta'
+      maxDigitosAgencia: 'Máximo de números na agência', maxDigitosConta: 'Máximo de números na conta',
+      endereco: 'Campos do endereço', sobrescrever: 'Sobrescrever endereço já preenchido', permitirCepNaoEncontrado: 'Aceitar CEP não encontrado',
+      cabecalhoChave: 'Cabeçalho da chave da API', urlApi: 'Endereço da API'
     };
-    var IGNORAR = { id: true, nomes: true };
+    var IGNORAR = { id: true, nomes: true, opcoesEstado: true };
     var STATUS = { new: 'Novo', open: 'Aberto', pending: 'Pendente', hold: 'Em espera', solved: 'Resolvido', closed: 'Fechado' };
 
     function nomeDaRegraAud(r) {
@@ -761,6 +763,9 @@
       if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return '(vazio)';
       if (typeof v === 'boolean') return v ? 'sim' : 'não';
       if (chave === 'tipo') return (ctx.V.descricoes[v] || { nome: v }).nome;
+      if (chave === 'endereco' && typeof v === 'object' && !Array.isArray(v)) {
+        return Object.keys(v).map(function (k) { return k + ' → ' + ctx.nomeDoCampo(r, v[k]); }).join(', ');
+      }
       if (!Array.isArray(v)) return typeof v === 'object' ? JSON.stringify(v) : String(v);
       return v.map(function (x) {
         if (chave === 'campos') return ctx.nomeDoCampo(r, x);

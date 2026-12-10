@@ -42,6 +42,10 @@ window.ZAFClient = { init: function () { return {
       }
       return Promise.resolve(JSON.parse(JSON.stringify(window.__instalacao)));
     }
+    if (o.url.indexOf('https://apis.redekasa.com/') === 0) {
+      (window.__apiChamadas = window.__apiChamadas || []).push(o);
+      return window.__apiResposta ? Promise.resolve(window.__apiResposta) : Promise.reject({ status: 401, statusText: 'Unauthorized' });
+    }
     return Promise.reject({ statusText: 'URL inesperada ' + o.url });
   }
 }; } };
@@ -351,6 +355,49 @@ async function abrir(browser, antes) {
   assert.strictEqual(lerRegras(JSON.stringify(salvoNeg)).length, 5);
   if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-lista-negocio.png'), fullPage: true });
   await neg.close();
+
+  // ---- Endereço pelo CEP: campos encontrados pelo nome, opções do Estado ligadas às UFs e consulta de teste.
+  const end = await abrir(browser, `window.__camposExtras = [
+    { id: 55081121505947, title: 'Rua', type: 'textarea', active: true },
+    { id: 55080608953115, title: 'Bairro', type: 'text', active: true },
+    { id: 55080530568859, title: 'Cidade', type: 'text', active: true },
+    { id: 40102188842651, title: 'Estado', type: 'tagger', active: true, custom_field_options: [
+      { name: 'Acre - AC', value: 'ticket_field_acre_ac' }, { name: 'Rio Grande do Norte - RN', value: 'ticket_field_rio_grande_do_norte_rn' }] }
+  ];`);
+  await end.waitForSelector('#btn-nova');
+  await end.click('#btn-nova');
+  await end.selectOption('#tipo', 'endereco_cep');
+  assert.ok(await end.isVisible('#bloco-endereco'));
+  assert.ok(await end.isHidden('#bloco-campos'));
+  assert.ok(await end.isVisible('#teste-api-linha'));
+  assert.strictEqual(await end.inputValue('#end-cep'), '56148796469019');
+  assert.strictEqual(await end.inputValue('#end-rua'), '55081121505947');
+  assert.strictEqual(await end.inputValue('#end-estado'), '40102188842651');
+  await end.fill('#opcoes-tipo [data-opcao=cabecalhoChave]', 'apikey');
+  // Consulta de teste: sem acesso liberado no Kong mostra o erro e o que conferir.
+  await end.fill('#teste-valor', '59124-480');
+  await end.click('[data-acao="testar-api-cep"]');
+  await end.waitForSelector('#teste-resultado.erro');
+  assert.match(await end.textContent('#teste-resultado'), /erro 401.*Kong já liberou o Zendesk/);
+  await end.evaluate(() => { window.__apiResposta = { data: { address: 'Rua Umuarama', neighborhood: 'Potengi', city: 'Natal', state: 'RN', zipcode: '59124480' }, errors: [] }; });
+  await end.click('[data-acao="testar-api-cep"]');
+  await end.waitForSelector('#teste-resultado.ok');
+  assert.match(await end.textContent('#teste-resultado'), /Rua: Rua Umuarama · Bairro: Potengi · Cidade: Natal · Estado: RN \(opção da lista: ticket_field_rio_grande_do_norte_rn\)/);
+  const ch = await end.evaluate(() => window.__apiChamadas[1]);
+  assert.strictEqual(ch.url, 'https://apis.redekasa.com/support/user/v1/mm/address/by-zipcode/59124480');
+  assert.deepStrictEqual(ch.headers, { apikey: '{{setting.chave_api_endereco}}' });
+  if (pastaPrints) await end.screenshot({ path: path.join(pastaPrints, 'admin-endereco.png'), fullPage: true });
+  await end.click('#btn-salvar-regra');
+  await end.waitForSelector('#editor', { state: 'hidden' });
+  const salvoEnd = await lerSalvo(end);
+  assert.strictEqual(salvoEnd[0].tipo, 'endereco_cep');
+  assert.deepStrictEqual(salvoEnd[0].campos, [56148796469019]);
+  assert.deepStrictEqual(salvoEnd[0].endereco, { rua: 55081121505947, bairro: 55080608953115, cidade: 55080530568859, estado: 40102188842651 });
+  assert.deepStrictEqual(salvoEnd[0].opcoesEstado, { AC: 'ticket_field_acre_ac', RN: 'ticket_field_rio_grande_do_norte_rn' });
+  assert.strictEqual(salvoEnd[0].cabecalhoChave, 'apikey');
+  assert.match(await end.textContent('.regra'), /preenche rua, bairro, cidade, estado/);
+  assert.strictEqual(lerRegras(JSON.stringify(salvoEnd)).length, 1);
+  await end.close();
 
   await browser.close();
   console.log('OK - tela de admin passou em todos os cenários');
