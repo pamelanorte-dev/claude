@@ -740,7 +740,7 @@
       gruposModo: 'Grupos (só para / exceto)', grupoBase: 'Grupo considerado', funcoes: 'Funções',
       funcoesModo: 'Funções (só para / exceto)', status: 'Status', mensagem: 'Mensagem', obrigatorio: 'Obrigatório',
       formatar: 'Padronizar ao salvar', bloquearEnchimento: 'Recusar "-", "n/a" e parecidos', condicoes: 'Condições',
-      nomeRegra: 'Nome da regra', somenteProprioAgente: 'Só quando é o próprio agente', permitirValores: 'Valores sempre aceitos',
+      nomeRegra: 'Nome da regra', somenteProprioAgente: 'Só quando é o próprio agente', aceitarSemSolicitante: 'Aceitar ticket sem solicitante', permitirValores: 'Valores sempre aceitos',
       mascara: 'Gravar com máscara', permitirNegativo: 'Aceitar negativos', minimo: 'Valor mínimo', maximo: 'Valor máximo',
       prefixos: 'Letras aceitas no início', minDigitos: 'Mínimo de dígitos', maxDigitos: 'Máximo de dígitos',
       minCaracteres: 'Mínimo de caracteres', maxCaracteres: 'Máximo de caracteres', regex: 'Expressão regular',

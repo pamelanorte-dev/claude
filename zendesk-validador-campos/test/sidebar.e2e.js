@@ -264,6 +264,11 @@ const PAI = '33462945946907';
   assert.ok((await salvarSolicitante({ funcoes: ['admin'] }, eu)).ok, 'condição de função vale para a regra do solicitante');
   r = await salvarSolicitante({ mensagem: 'Coloque o cliente como solicitante!' }, eu);
   assert.match(r.msg, /Coloque o cliente como solicitante!/);
+  // Solicitante vazio: o Zendesk criaria o ticket no nome do agente -> bloqueia.
+  r = await salvarSolicitante({}, null);
+  assert.ok(!r.ok && /Preencha o solicitante com o cliente/.test(r.msg), r.msg);
+  assert.ok(!(await salvarSolicitante({ somenteProprioAgente: true }, null)).ok, 'vazio bloqueia também com "só o próprio agente"');
+  assert.ok((await salvarSolicitante({ aceitarSemSolicitante: true }, null)).ok, 'opção: aceitar sem solicitante');
 
   // 8) Log de bloqueios: grava um registro por campo bloqueado, sem o conteúdo digitado.
   let textoRodape = '';

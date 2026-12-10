@@ -669,6 +669,7 @@
       dica: 'Use {cep} no lugar do CEP. Vazio = rota padrão do Kong (apis.redekasa.com). Outro domínio precisa ser liberado no app.' },
     maxDigitosAgencia: { tipo: 'number', rotulo: 'Máximo de números na agência', dica: 'Agência + dígito. Vazio = 5, como no site.' },
     maxDigitosConta: { tipo: 'number', rotulo: 'Máximo de números na conta', dica: 'Conta + dígito. Vazio = 13, como no site.' },
+    aceitarSemSolicitante: { tipo: 'check', rotulo: 'Aceitar ticket sem solicitante (desligado: bloqueia, porque o Zendesk põe o ticket no nome de quem abriu)' },
     somenteProprioAgente: { tipo: 'check', rotulo: 'Só bloquear quando o solicitante for o próprio agente que está salvando (outros agentes como solicitante são aceitos)' }
   };
 
@@ -938,7 +939,7 @@
     var tipo = $('tipo').value;
     var desc = V.descricoes[tipo] || { opcoes: [] };
     $('exemplo-tipo').textContent = tipo === 'solicitante_cliente'
-      ? 'Bloqueia quando o solicitante for um agente ou administrador.'
+      ? 'Bloqueia quando o solicitante estiver vazio ou for um agente ou administrador.'
       : 'Exemplo válido: ' + desc.exemplo;
     var checks = '', campos = '';
     desc.opcoes.forEach(function (k) {

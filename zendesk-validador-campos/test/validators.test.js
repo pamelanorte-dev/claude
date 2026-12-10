@@ -213,7 +213,10 @@ test('solicitante deve ser o cliente', () => {
   assert.match(validarSolicitante({ id: 1, name: 'Ana', role: 'agent' }, {}, 1).erro, /como você \(Ana\)/);
   assert.ok(validarSolicitante({ id: 2, role: 'agent' }, { somenteProprioAgente: true }, 1).ok);
   assert.ok(!validarSolicitante({ id: 1, role: 'agent' }, { somenteProprioAgente: true }, 1).ok);
-  assert.ok(validarSolicitante(null, {}, 1).ok, 'sem solicitante o próprio Zendesk cobra');
+  // Sem solicitante o Zendesk põe o ticket no nome de quem abriu: bloqueia, a não ser que a regra aceite.
+  assert.match(validarSolicitante(null, {}, 1).erro, /Preencha o solicitante com o cliente/);
+  assert.match(validarSolicitante({}, { somenteProprioAgente: true }, 1).erro, /Preencha o solicitante/);
+  assert.ok(validarSolicitante(null, { aceitarSemSolicitante: true }, 1).ok);
   assert.strictEqual(validarSolicitante({ id: 2, role: 'agent' }, { mensagem: 'X' }, 1).erro, 'X');
   // Regra salva sem campos vira o campo especial "solicitante" e nunca é padronizada.
   const r = lerRegras(JSON.stringify([{ tipo: 'solicitante_cliente' }]));

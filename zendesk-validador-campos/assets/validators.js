@@ -566,7 +566,9 @@
    */
   function validarSolicitante(solicitante, regra, agenteId) {
     if (!solicitante || !solicitante.id) {
-      return regra.obrigatorio ? erro(regra.mensagem || 'Informe o solicitante (o cliente).') : ok('');
+      // Sem solicitante, o Zendesk cria o ticket no nome de quem está abrindo (o agente).
+      return regra.aceitarSemSolicitante ? ok('')
+        : erro('Preencha o solicitante com o cliente (usuário final). Sem ele, o ticket fica no nome de quem está abrindo.');
     }
     var nome = solicitante.name || solicitante.email || ('Usuário ' + solicitante.id);
     var papel = String(solicitante.role || '').toLowerCase().replace('_', '-');
@@ -596,7 +598,7 @@
     email: { nome: 'E-mail', exemplo: 'cliente@email.com', opcoes: [] },
     texto: { nome: 'Texto (só bloqueia "-", "n/a"…)', exemplo: 'Qualquer texto', opcoes: ['minCaracteres', 'maxCaracteres'] },
     regex: { nome: 'Expressão regular (avançado)', exemplo: '^[A-Z]{2}\\d{6}$', opcoes: ['padrao', 'flags'] },
-    solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante é um usuário final, não um agente', opcoes: ['somenteProprioAgente'] },
+    solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante está preenchido e é um usuário final, não um agente', opcoes: ['somenteProprioAgente', 'aceitarSemSolicitante'] },
     dados_bancarios: { nome: 'Dados bancários (banco, agência e conta)', exemplo: 'Banco 001, agência 12343, conta 123455', opcoes: ['maxDigitosAgencia', 'maxDigitosConta'] },
     bloqueio: { nome: 'Regra de negócio', exemplo: 'bloqueia o envio quando as condições acontecem', opcoes: [] }
   };
