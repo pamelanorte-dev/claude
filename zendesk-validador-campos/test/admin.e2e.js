@@ -472,6 +472,13 @@ async function abrir(browser, antes) {
   await end.click('.regra [data-acao="editar"]');
   assert.strictEqual(await end.$$eval('.grupo-endereco', (g) => g.length), 2);
   assert.strictEqual(await end.inputValue('#end-estado-1'), '55080634077595');
+  // Abrir e salvar sem mudar nada não pode alterar a regra.
+  await end.click('#btn-salvar-regra');
+  await end.waitForSelector('#editor', { state: 'hidden' });
+  const resalvo = await lerSalvo(end);
+  const semId = (x) => { const c = Object.assign({}, x); delete c.id; return c; };
+  assert.deepStrictEqual(semId(resalvo[0]), semId(salvoEnd[0]), 'salvar de novo mudou a regra de endereço');
+  await end.click('.regra [data-acao="editar"]');
   await end.click('footer [data-acao="fechar"]');
   await end.close();
 
