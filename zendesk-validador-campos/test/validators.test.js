@@ -407,3 +407,29 @@ test('inconsistências em regras de negócio e dados bancários', () => {
   assert.ok(!titulos.some((t) => t.startsWith('1:Tipo de campo incompatível')), 'banco pode ser lista suspensa');
   assert.ok(titulos.includes('1:Campo Numérico com zeros à esquerda: Conta'), titulos);
 });
+
+test('pedido: letras aceitas no final', () => {
+  const r = { tipo: 'pedido', prefixos: ['R'], sufixos: ['A', 'B'], minDigitos: 8, maxDigitos: 8 };
+  assert.deepStrictEqual(validar('R12345678A', r), { ok: true, valor: 'R12345678A' });
+  assert.deepStrictEqual(validar('12345678b', r), { ok: true, valor: '12345678B' });
+  assert.ok(!validar('R12345678C', r).ok);
+  assert.match(validar('R1234567A', r).erro, /pelo menos 8/);
+  assert.ok(!validar('R12345678A', { tipo: 'pedido', prefixos: ['R'] }).ok, 'sem sufixos configurados, letra no fim é erro');
+});
+
+test('solicitante: condição de regra de negócio e mensagem do vazio', () => {
+  const V = require('../assets/validators.js');
+  const cond = (op, sol) => V.condicoesAtendidas({ condicoes: [{ campo: 'solicitante', op }] }, { solicitante: sol }, 'web', {});
+  assert.ok(cond('vazio', null));
+  assert.ok(!cond('vazio', { id: 1, papel: 'end-user' }));
+  assert.ok(cond('agente', { id: 2, papel: 'agent' }));
+  assert.ok(cond('agente', { id: 3, papel: 'end-user', proprio: true }));
+  assert.ok(!cond('agente', { id: 4, papel: 'end-user' }));
+  assert.ok(cond('proprio', { id: 5, papel: 'admin', proprio: true }));
+  assert.ok(!cond('proprio', { id: 6, papel: 'admin' }));
+  assert.ok(cond('cliente', { id: 7, papel: 'end-user' }));
+  assert.ok(!cond('cliente', null));
+  assert.strictEqual(V.validarSolicitante(null, { mensagemVazio: 'Escolha o cliente.' }, 1).erro, 'Escolha o cliente.');
+  assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', condicoes: [{ campo: 123, op: 'agente' }], mensagem: 'x' }])), /operador/);
+  assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', condicoes: [{ campo: 'solicitante', op: 'igual', valores: ['a'] }], mensagem: 'x' }])), /operador/);
+});

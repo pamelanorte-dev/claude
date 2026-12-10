@@ -231,7 +231,8 @@
   }
 
   // ------------------------------------------------- Número do pedido
-  // Só dígitos, com prefixo opcional de letra (padrão: "R").
+  // Só dígitos, com prefixo opcional de letra (padrão: "R") e sufixo opcional (padrão: nenhum).
+  // Os dígitos são contados sem as letras do início e do fim.
   function pedido(v, regra) {
     var s = v.trim().toUpperCase();
     var prefixos = regra.prefixos || ['R'];
@@ -240,13 +241,23 @@
       var p = String(prefixos[i]).toUpperCase();
       if (p && s.indexOf(p) === 0) { prefixo = p; s = s.slice(p.length); break; }
     }
+    var sufixos = (regra.sufixos || []).map(function (x) { return String(x).toUpperCase(); }).filter(Boolean)
+      .sort(function (a, b) { return b.length - a.length; });
+    var sufixo = '';
+    for (var j = 0; j < sufixos.length; j++) {
+      var q = sufixos[j];
+      if (s.length > q.length && s.slice(-q.length) === q) { sufixo = q; s = s.slice(0, -q.length); break; }
+    }
     if (!/^\d+$/.test(s)) {
-      var permitido = prefixos.length ? ' (letra permitida só no início: ' + prefixos.join(', ') + ')' : '';
+      var onde = [];
+      if (prefixos.length) onde.push('no início: ' + prefixos.join(', '));
+      if (sufixos.length) onde.push('no fim: ' + (regra.sufixos || []).join(', '));
+      var permitido = onde.length ? ' (letra permitida só ' + onde.join('; ') + ')' : '';
       return erro('Número do pedido deve conter apenas números' + permitido + '.');
     }
     if (regra.minDigitos && s.length < regra.minDigitos) return erro('Número do pedido deve ter pelo menos ' + regra.minDigitos + ' dígitos.');
     if (regra.maxDigitos && s.length > regra.maxDigitos) return erro('Número do pedido deve ter no máximo ' + regra.maxDigitos + ' dígitos.');
-    return ok(prefixo + s);
+    return ok(prefixo + s + sufixo);
   }
 
   // --------------------------------------------- SKU e quantidade
@@ -503,7 +514,8 @@
     ['api', 'API / integração'],
     ['outro', 'Outro canal']
   ];
-  var OPERADORES = ['igual', 'diferente', 'vazio', 'preenchido', 'contem'];
+  // agente / proprio / cliente: só para a condição sobre o Solicitante.
+  var OPERADORES = ['igual', 'diferente', 'vazio', 'preenchido', 'contem', 'agente', 'proprio', 'cliente'];
 
   // Canal do ticket a partir de ticket.via do Zendesk.
   function canalDoTicket(ehNovo, via) {
@@ -535,6 +547,7 @@
    * não conta (o agente não tem como preencher nem ver esse campo), então a regra não bloqueia.
    */
   function condicaoAtendida(c, valores, canal, visiveis) {
+    if (c.campo === CAMPO_SOLICITANTE) return condicaoSolicitante(c.op, valores[CAMPO_SOLICITANTE]);
     if (c.campo !== CAMPO_CANAL && visiveis && visiveis[String(c.campo)] === false) return false;
     var atual = c.campo === CAMPO_CANAL ? [canal] : listaDoValor(valores[String(c.campo)]);
     if (c.campo !== CAMPO_CANAL && typeof valores[String(c.campo)] === 'boolean') atual = [String(valores[String(c.campo)])];
@@ -559,6 +572,27 @@
   var CAMPO_SOLICITANTE = 'solicitante';
 
   /**
+   * Condição sobre o Solicitante (regra de negócio).
+   *   sol = { id, papel: 'end-user'|'agent'|'admin'|..., proprio: true se é o agente que está salvando }
+   *   vazio: sem solicitante  ·  preenchido: tem solicitante  ·  agente: agente ou admin (inclui o próprio)
+   *   proprio: é o agente que está salvando  ·  cliente: usuário final
+   */
+  function condicaoSolicitante(op, sol) {
+    var tem = !!(sol && sol.id);
+    var papel = tem ? String(sol.papel || '').toLowerCase().replace('_', '-') : '';
+    var proprio = tem && !!sol.proprio;
+    var agente = tem && (proprio || (papel !== '' && papel !== 'end-user'));
+    switch (op) {
+      case 'vazio': return !tem;
+      case 'preenchido': return tem;
+      case 'agente': return agente;
+      case 'proprio': return proprio;
+      case 'cliente': return tem && !agente;
+      default: return false;
+    }
+  }
+
+  /**
    * O solicitante do ticket precisa ser o cliente (usuário final), não um agente.
    *   solicitante = { id, name, email, role }  (role: 'end-user', 'agent', 'admin'…)
    *   regra.somenteProprioAgente: só bloqueia quando o solicitante é o agente logado
@@ -567,8 +601,9 @@
   function validarSolicitante(solicitante, regra, agenteId) {
     if (!solicitante || !solicitante.id) {
       // Sem solicitante, o Zendesk cria o ticket no nome de quem está abrindo (o agente).
-      return regra.aceitarSemSolicitante ? ok('')
-        : erro('Preencha o solicitante com o cliente (usuário final). Sem ele, o ticket fica no nome de quem está abrindo.');
+      if (regra.aceitarSemSolicitante) return ok('');
+      return erro(String(regra.mensagemVazio || '').trim() ||
+        'Preencha o solicitante com o cliente (usuário final). Sem ele, o ticket fica no nome de quem está abrindo.');
     }
     var nome = solicitante.name || solicitante.email || ('Usuário ' + solicitante.id);
     var papel = String(solicitante.role || '').toLowerCase().replace('_', '-');
@@ -592,13 +627,13 @@
     cnpj: { nome: 'CNPJ', exemplo: '11.222.333/0001-81', opcoes: ['mascara'] },
     cpf_cnpj: { nome: 'CPF ou CNPJ', exemplo: '52998224725', opcoes: ['mascara'] },
     telefone: { nome: 'Telefone', exemplo: '(11) 91234-5678', opcoes: ['mascara'] },
-    pedido: { nome: 'Número do pedido', exemplo: 'R12345678', opcoes: ['prefixos', 'minDigitos', 'maxDigitos'] },
+    pedido: { nome: 'Número do pedido', exemplo: 'R12345678', opcoes: ['prefixos', 'sufixos', 'minDigitos', 'maxDigitos'] },
     sku_quantidade: { nome: 'SKU e quantidade', exemplo: '123456-1,987654321-2', opcoes: [] },
     numero: { nome: 'Somente números', exemplo: '123456', opcoes: ['minDigitos', 'maxDigitos'] },
     email: { nome: 'E-mail', exemplo: 'cliente@email.com', opcoes: [] },
     texto: { nome: 'Texto (só bloqueia "-", "n/a"…)', exemplo: 'Qualquer texto', opcoes: ['minCaracteres', 'maxCaracteres'] },
     regex: { nome: 'Expressão regular (avançado)', exemplo: '^[A-Z]{2}\\d{6}$', opcoes: ['padrao', 'flags'] },
-    solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante está preenchido e é um usuário final, não um agente', opcoes: ['somenteProprioAgente', 'aceitarSemSolicitante'] },
+    solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante está preenchido e é um usuário final, não um agente', opcoes: ['somenteProprioAgente', 'aceitarSemSolicitante', 'mensagemVazio'] },
     dados_bancarios: { nome: 'Dados bancários (banco, agência e conta)', exemplo: 'Banco 001, agência 12343, conta 123455', opcoes: ['maxDigitosAgencia', 'maxDigitosConta'] },
     bloqueio: { nome: 'Regra de negócio', exemplo: 'bloqueia o envio quando as condições acontecem', opcoes: [] }
   };
@@ -674,6 +709,11 @@
           if (!c || c.campo === undefined || c.campo === null || c.campo === '') throw new Error('Regra #' + (i + 1) + ': condição ' + (k + 1) + ' sem campo.');
           if (OPERADORES.indexOf(c.op) < 0) throw new Error('Regra #' + (i + 1) + ': condição ' + (k + 1) + ' com operador desconhecido.');
           c.campo = String(c.campo);
+          var soDoSolicitante = ['agente', 'proprio', 'cliente'].indexOf(c.op) >= 0;
+          var serveAoSolicitante = soDoSolicitante || c.op === 'vazio' || c.op === 'preenchido';
+          if (c.campo === CAMPO_SOLICITANTE ? !serveAoSolicitante : soDoSolicitante) {
+            throw new Error('Regra #' + (i + 1) + ': condição ' + (k + 1) + ' com operador que não serve para esse campo.');
+          }
           c.valores = (c.valores || []).map(String);
           if ((c.op === 'igual' || c.op === 'diferente' || c.op === 'contem') && !c.valores.length) {
             throw new Error('Regra #' + (i + 1) + ': escolha o valor da condição ' + (k + 1) + '.');
@@ -685,7 +725,7 @@
         if (!String(r.mensagem || '').trim()) throw new Error('Regra #' + (i + 1) + ': escreva a mensagem que o agente vai ver.');
         var vistos = {};
         r.campos = r.condicoes.map(function (c) { return c.campo; }).filter(function (id) {
-          if (id === CAMPO_CANAL || vistos[id]) return false;
+          if (id === CAMPO_CANAL || id === CAMPO_SOLICITANTE || vistos[id]) return false;
           vistos[id] = true;
           return true;
         });

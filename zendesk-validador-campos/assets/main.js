@@ -178,6 +178,11 @@
     if (ehBloqueio(r)) return r.nomeRegra || 'Regra de negócio';
     return rotulos[r.campo] || r.nome || ('Campo ' + r.campo);
   }
+  function usaSolicitanteNaCondicao() {
+    return regras.some(function (r) {
+      return ehBloqueio(r) && (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_SOLICITANTE; });
+    });
+  }
   function usaCanal() {
     return regras.some(function (r) {
       return ehBloqueio(r) && (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_CANAL; });
@@ -200,7 +205,7 @@
   // Lê valor, visibilidade, formulário e status de uma só vez.
   function lerTicket() {
     var paths = ['ticket.form.id', 'ticket.status', 'ticket.assignee.group', 'ticket.id'];
-    var usaSolicitante = regras.some(ehSolicitante);
+    var usaSolicitante = regras.some(ehSolicitante) || usaSolicitanteNaCondicao();
     if (usaSolicitante) paths.push('ticket.requester', 'currentUser.id');
     var condicao = {};
     regras.forEach(function (r) {
@@ -236,6 +241,11 @@
       }
       var brutos = {};
       var visiveis = {};
+      if (usaSolicitante) {
+        var s = res['ticket.requester'];
+        brutos[V.CAMPO_SOLICITANTE] = s && s.id ? { id: s.id, papel: s.role || '',
+          proprio: res['currentUser.id'] !== undefined && String(s.id) === String(res['currentUser.id']) } : null;
+      }
       Object.keys(condicao).forEach(function (id) {
         brutos[id] = res[pathValor(id)];
         visiveis[id] = !erros[pathVisivel(id)] && res[pathVisivel(id)] === true;
@@ -632,7 +642,7 @@
         client.on('ticket.custom_field_' + id + '.changed', function () { aoMudarCampo(r, id); });
       });
     });
-    if (regras.some(ehSolicitante)) {
+    if (regras.some(ehSolicitante) || usaSolicitanteNaCondicao()) {
       client.on('ticket.requester.id.changed', atualizar);
       client.on('ticket.requester.changed', atualizar);
     }

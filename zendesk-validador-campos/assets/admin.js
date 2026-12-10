@@ -233,7 +233,8 @@
   }
 
   // ---- texto das condições de uma regra de negócio
-  var NOMES_OP = { igual: 'é', diferente: 'não é', vazio: 'está vazio', preenchido: 'está preenchido', contem: 'contém' };
+  var NOMES_OP = { igual: 'é', diferente: 'não é', vazio: 'está vazio', preenchido: 'está preenchido', contem: 'contém',
+    agente: 'é um agente ou admin', proprio: 'é o próprio agente que está salvando', cliente: 'é um cliente (usuário final)' };
   function nomeDoCanal(v) { var c = V.CANAIS.filter(function (x) { return x[0] === v; })[0]; return c ? c[1] : v; }
   function nomeDaOpcao(campoId, valor) {
     if (String(campoId) === V.CAMPO_CANAL) return nomeDoCanal(valor);
@@ -243,7 +244,7 @@
   }
   function descreverCondicao(c, html) {
     var e = html ? esc : function (x) { return x; };
-    var nome = String(c.campo) === V.CAMPO_CANAL ? 'Canal do ticket' : nomeDoCampo({}, c.campo);
+    var nome = String(c.campo) === V.CAMPO_CANAL ? 'Canal do ticket' : String(c.campo) === V.CAMPO_SOLICITANTE ? 'Solicitante' : nomeDoCampo({}, c.campo);
     var campo = estado.camposPorId[String(c.campo)];
     var op = NOMES_OP[c.op] || c.op;
     if (campo && campo.type === 'checkbox') op = c.op === 'vazio' ? 'está desmarcado' : c.op === 'preenchido' ? 'está marcado' : op;
@@ -348,6 +349,7 @@
       if (r.obrigatorio) extras.push('obrigatório');
       if (r.mascara) extras.push('com máscara');
       if (r.prefixos && r.prefixos.length) extras.push('aceita ' + r.prefixos.join('/') + ' no início');
+      if (r.sufixos && r.sufixos.length) extras.push('aceita ' + r.sufixos.join('/') + ' no final');
       if (r.tipo === 'endereco_cep' && r.enderecos) {
         var rot = { rua: 'rua', bairro: 'bairro', cidade: 'cidade', estado: 'estado' };
         extras.push('preenche ' + Object.keys(rot).filter(function (k) { return r.enderecos.some(function (g) { return g[k]; }); }).map(function (k) { return rot[k]; }).join(', '));
@@ -666,6 +668,7 @@
     minimo: { tipo: 'number', rotulo: 'Valor mínimo' },
     maximo: { tipo: 'number', rotulo: 'Valor máximo' },
     prefixos: { tipo: 'lista', rotulo: 'Letras aceitas no início', dica: 'Separe por vírgula. Ex.: R  (vazio = só números)' },
+    sufixos: { tipo: 'lista', rotulo: 'Letras aceitas no final', dica: 'Separe por vírgula. Ex.: A, B  (vazio = nenhuma letra no final)' },
     minDigitos: { tipo: 'number', rotulo: 'Mínimo de dígitos' },
     maxDigitos: { tipo: 'number', rotulo: 'Máximo de dígitos' },
     minCaracteres: { tipo: 'number', rotulo: 'Mínimo de caracteres' },
@@ -680,6 +683,7 @@
       dica: 'Use {cep} no lugar do CEP. Vazio = rota padrão do Kong (apis.redekasa.com). Outro domínio precisa ser liberado no app.' },
     maxDigitosAgencia: { tipo: 'number', rotulo: 'Máximo de números na agência', dica: 'Agência + dígito. Vazio = 5, como no site.' },
     maxDigitosConta: { tipo: 'number', rotulo: 'Máximo de números na conta', dica: 'Conta + dígito. Vazio = 13, como no site.' },
+    mensagemVazio: { tipo: 'text', rotulo: 'Mensagem quando o solicitante estiver vazio', placeholder: 'Ex.: Preencha o solicitante com o cliente antes de salvar.' },
     aceitarSemSolicitante: { tipo: 'check', rotulo: 'Aceitar ticket sem solicitante (desligado: bloqueia, porque o Zendesk põe o ticket no nome de quem abriu)' },
     somenteProprioAgente: { tipo: 'check', rotulo: 'Só bloquear quando o solicitante for o próprio agente que está salvando (outros agentes como solicitante são aceitos)' }
   };
@@ -850,6 +854,10 @@
 
   function opsPara(campoId) {
     if (campoId === V.CAMPO_CANAL) return [['igual', 'é'], ['diferente', 'não é']];
+    if (campoId === V.CAMPO_SOLICITANTE) {
+      return [['vazio', 'está vazio'], ['agente', 'é um agente ou admin'], ['proprio', 'é o próprio agente que está salvando'],
+        ['cliente', 'é um cliente (usuário final)'], ['preenchido', 'está preenchido']];
+    }
     var c = estado.camposPorId[String(campoId)];
     var t = c ? c.type : 'text';
     if (t === 'checkbox') return [['preenchido', 'está marcado'], ['vazio', 'está desmarcado']];
@@ -917,6 +925,7 @@
           '<select data-c="campo" data-k="' + k + '" aria-label="Campo da condição ' + (k + 1) + '">' +
             '<option value="">Escolha o campo…</option>' +
             '<option value="' + V.CAMPO_CANAL + '"' + (c.campo === V.CAMPO_CANAL ? ' selected' : '') + '>Canal do ticket (por onde chegou)</option>' +
+            '<option value="' + V.CAMPO_SOLICITANTE + '"' + (c.campo === V.CAMPO_SOLICITANTE ? ' selected' : '') + '>Solicitante</option>' +
             '<optgroup label="Campos do ticket">' + campos.map(function (f) {
               return '<option value="' + f.id + '"' + (String(f.id) === String(c.campo) ? ' selected' : '') + '>' +
                 esc(f.title) + ' · ' + esc(NOMES_TIPO_CONDICAO[f.type] || NOMES_TIPO_CAMPO[f.type] || f.type) + '</option>';
@@ -1119,14 +1128,15 @@
       r.tipo = 'bloqueio';
       r.nomeRegra = $('nome-regra').value.trim();
       r.condicoes = estado.condicoes.filter(function (c) { return c.campo; }).map(function (c) {
-        var o = { campo: c.campo === V.CAMPO_CANAL ? c.campo : Number(c.campo), op: c.op };
+        var especial = c.campo === V.CAMPO_CANAL || c.campo === V.CAMPO_SOLICITANTE;
+        var o = { campo: especial ? c.campo : Number(c.campo), op: c.op };
         if (precisaValor(c.op)) o.valores = c.valores.slice();
         return o;
       });
       r.campos = [];
       r.nomes = {};
       r.condicoes.forEach(function (c) {
-        if (c.campo === V.CAMPO_CANAL || r.campos.indexOf(c.campo) >= 0) return;
+        if (c.campo === V.CAMPO_CANAL || c.campo === V.CAMPO_SOLICITANTE || r.campos.indexOf(c.campo) >= 0) return;
         r.campos.push(c.campo);
         var f = estado.camposPorId[String(c.campo)];
         if (f) r.nomes[String(c.campo)] = f.title;

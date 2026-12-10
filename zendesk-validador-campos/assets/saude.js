@@ -66,7 +66,7 @@
       // ---- regra de negócio: campos e opções usados nas condições
       if (negocio) {
         (r.condicoes || []).forEach(function (cond, k) {
-          if (String(cond.campo) === 'canal') return;
+          if (String(cond.campo) === 'canal' || String(cond.campo) === 'solicitante') return;
           var c = campos[s(cond.campo)];
           var nome = nomeCampo(r, cond.campo);
           if (!c) {

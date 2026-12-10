@@ -354,6 +354,23 @@ async function abrir(browser, antes) {
   // O app do ticket lê as três regras: 1 + 1 + 3 (um item por campo bancário).
   assert.strictEqual(lerRegras(JSON.stringify(salvoNeg)).length, 5);
   if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-lista-negocio.png'), fullPage: true });
+
+  // Solicitante como condição da regra de negócio (sem valores, sem campo personalizado).
+  await neg.click('#btn-nova');
+  await neg.click('label:has(input[value=negocio]) span');
+  await neg.fill('#nome-regra', 'Solicitante é agente');
+  await neg.selectOption('#condicoes select[data-c=campo][data-k="0"]', 'solicitante');
+  assert.deepStrictEqual(await neg.$$eval('#condicoes select[data-c=op][data-k="0"] option', (os) => os.map((o) => o.value)),
+    ['vazio', 'agente', 'proprio', 'cliente', 'preenchido']);
+  await neg.selectOption('#condicoes select[data-c=op][data-k="0"]', 'agente');
+  await neg.fill('#mensagem', 'O solicitante não pode ser um agente.');
+  if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-solicitante-negocio.png'), fullPage: true });
+  await neg.click('#btn-salvar-regra');
+  await neg.waitForSelector('#editor', { state: 'hidden' });
+  salvoNeg = await lerSalvo(neg);
+  assert.deepStrictEqual(salvoNeg[3].condicoes, [{ campo: 'solicitante', op: 'agente' }]);
+  assert.deepStrictEqual(salvoNeg[3].campos, []);
+  assert.match(await neg.textContent('.regra:nth-child(4)'), /Solicitante é um agente ou admin/);
   await neg.close();
 
   // ---- Endereço pelo CEP: campos encontrados pelo nome, opções do Estado ligadas às UFs e consulta de teste.
