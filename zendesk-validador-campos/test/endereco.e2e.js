@@ -194,6 +194,30 @@ const regras = [{
   const r2 = await p2.evaluate(async () => { try { await window.__handlers['ticket.save'][0](); return true; } catch (e) { return String(e); } });
   assert.strictEqual(r2, true, 'com "aceitar CEP não encontrado" salva');
 
+  // 8) Dois CEPs na mesma regra: cada um preenche os seus próprios campos.
+  const CEP2 = '40101977451035', RUA2 = '40101989024155', CIDADE2 = '40101980440859';
+  const p3 = await browser.newPage({ viewport: { width: 340, height: 560 } });
+  await p3.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  await p3.addInitScript(mock);
+  await p3.addInitScript(({ regras, NATAL, ids }) => {
+    window.__settings = { regras: JSON.stringify(regras), somente_alterados: true, avisar_ao_digitar: true };
+    window.__respostasCep = { '59124480': NATAL, '01310100': { data: { address: 'Avenida Paulista', neighborhood: 'Bela Vista', city: 'São Paulo', state: 'SP' }, errors: [] } };
+    ids.forEach((id) => { window.__visiveis[id] = true; });
+  }, { regras: [{ id: 'r3', tipo: 'endereco_cep', enderecos: [
+    { cep: Number(CEP), rua: Number(RUA), cidade: Number(CIDADE) },
+    { cep: Number(CEP2), rua: Number(RUA2), cidade: Number(CIDADE2) }] }], NATAL, ids: [CEP, RUA, CIDADE, CEP2, RUA2, CIDADE2] });
+  await p3.goto('file://' + path.join(assets, 'iframe.html'));
+  await p3.waitForSelector('.resumo, .vazio');
+  const mudar3 = (id, v) => p3.evaluate(([id, v]) => { window.__campos[id] = v; window.__handlers['ticket.custom_field_' + id + '.changed'].forEach((f) => f()); }, [id, v]);
+  await mudar3(CEP, '59124480');
+  await mudar3(CEP2, '01310100');
+  await p3.waitForTimeout(1800);
+  const c3 = await p3.evaluate(() => window.__campos);
+  assert.strictEqual(c3[RUA], 'Rua Umuarama');
+  assert.strictEqual(c3[CIDADE], 'Natal');
+  assert.strictEqual(c3[RUA2], 'Avenida Paulista');
+  assert.strictEqual(c3[CIDADE2], 'São Paulo');
+
   assert.deepStrictEqual(erros, []);
   await browser.close();
   console.log('OK - endereço pelo CEP passou');

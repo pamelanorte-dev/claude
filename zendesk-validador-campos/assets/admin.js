@@ -348,9 +348,9 @@
       if (r.obrigatorio) extras.push('obrigatório');
       if (r.mascara) extras.push('com máscara');
       if (r.prefixos && r.prefixos.length) extras.push('aceita ' + r.prefixos.join('/') + ' no início');
-      if (r.tipo === 'endereco_cep' && r.endereco) {
+      if (r.tipo === 'endereco_cep' && r.enderecos) {
         var rot = { rua: 'rua', bairro: 'bairro', cidade: 'cidade', estado: 'estado' };
-        extras.push('preenche ' + Object.keys(rot).filter(function (k) { return r.endereco[k]; }).map(function (k) { return rot[k]; }).join(', '));
+        extras.push('preenche ' + Object.keys(rot).filter(function (k) { return r.enderecos.some(function (g) { return g[k]; }); }).map(function (k) { return rot[k]; }).join(', '));
       }
       if (r.minDigitos || r.maxDigitos) extras.push(r.minDigitos === r.maxDigitos ? r.minDigitos + ' dígitos' : (r.minDigitos || 0) + '–' + (r.maxDigitos || '∞') + ' dígitos');
       if (r.bloquearEnchimento === false && r.tipo !== 'solicitante_cliente') extras.push('aceita "-"');
@@ -477,6 +477,17 @@
     else if (acao === 'fechar') fecharEditor();
     else if (acao === 'importar') importar();
     else if (acao === 'testar-api-cep') testarApiCep();
+    else if (acao === 'add-endereco') {
+      lerGruposEndereco();
+      estado.gruposEndereco.push({ cep: '', rua: '', bairro: '', cidade: '', estado: '' });
+      renderGruposEndereco();
+      var novo = $('end-cep-' + (estado.gruposEndereco.length - 1));
+      if (novo) novo.focus();
+    } else if (acao === 'rem-endereco') {
+      lerGruposEndereco();
+      estado.gruposEndereco.splice(Number(alvo.getAttribute('data-k')), 1);
+      renderGruposEndereco();
+    }
     else if (acao === 'ir-saude') irPara('saude');
     else if (acao === 'add-condicao') {
       estado.condicoes.push({ campo: '', op: 'igual', valores: [], busca: '' });
@@ -739,28 +750,63 @@
 
   // ------------------------------------------------------------ editor: endereço pelo CEP
 
+  var PAPEIS_END = [['cep', 'Campo do CEP'], ['rua', 'Rua'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['estado', 'Estado']];
+
+  // Grupos "CEP + campos de endereço" da regra. Cada CEP preenche os seus próprios campos.
   function preencherSelectsEndereco(regra) {
-    var todosAtivos = Object.keys(estado.camposPorId).map(function (id) { return estado.camposPorId[id]; })
+    var grupos = regra && regra.enderecos ? regra.enderecos
+      : regra && regra.campos && regra.campos.length ? [Object.assign({ cep: regra.campos[0] }, regra.endereco || {})] : null;
+    estado.gruposEndereco = (grupos || [sugestaoEndereco()]).map(function (g) {
+      var o = {};
+      PAPEIS_END.forEach(function (p) { o[p[0]] = g[p[0]] ? String(g[p[0]]) : ''; });
+      return o;
+    });
+    renderGruposEndereco();
+  }
+
+  function camposAtivos() {
+    return Object.keys(estado.camposPorId).map(function (id) { return estado.camposPorId[id]; })
       .filter(function (c) { return c.active; }).sort(porNome);
-    var alvos = (regra && regra.endereco) || {};
-    var nova = !regra;
-    function opcoes(tipos, selecionado, padrao, textoVazio) {
-      var lista = todosAtivos.filter(function (c) { return tipos.indexOf(c.type) >= 0; });
-      var escolhido = selecionado ? String(selecionado) : '';
-      if (!escolhido && nova && padrao) {
-        var achado = lista.filter(function (c) { return padrao.test(c.title); })[0];
-        if (achado) escolhido = String(achado.id);
-      }
-      return '<option value="">' + textoVazio + '</option>' + lista.map(function (c) {
-        return '<option value="' + c.id + '"' + (String(c.id) === escolhido ? ' selected' : '') + '>' + esc(c.title) + ' · ' + c.id + '</option>';
-      }).join('');
+  }
+
+  // Regra nova: sugere os campos pelo nome (CEP, Rua, Bairro, Cidade, Estado).
+  function sugestaoEndereco() {
+    var ativos = camposAtivos();
+    function achar(tipos, padrao) {
+      var c = ativos.filter(function (x) { return tipos.indexOf(x.type) >= 0 && padrao.test(x.title); })[0];
+      return c ? String(c.id) : '';
     }
     var TEXTO = ['text', 'textarea'];
-    $('end-cep').innerHTML = opcoes(TIPOS_DE_CAMPO, regra && regra.campos && regra.campos[0], /^cep$/i, 'Escolha o campo…');
-    $('end-rua').innerHTML = opcoes(TEXTO, alvos.rua, /^(rua|logradouro)$/i, 'Não preencher');
-    $('end-bairro').innerHTML = opcoes(TEXTO, alvos.bairro, /^bairro$/i, 'Não preencher');
-    $('end-cidade').innerHTML = opcoes(TEXTO, alvos.cidade, /^cidade$/i, 'Não preencher');
-    $('end-estado').innerHTML = opcoes(TEXTO.concat(['tagger']), alvos.estado, /^estado( \(uf\))?$|^uf$/i, 'Não preencher');
+    return { cep: achar(TIPOS_DE_CAMPO, /^cep$/i), rua: achar(TEXTO, /^(rua|logradouro)$/i), bairro: achar(TEXTO, /^bairro$/i),
+      cidade: achar(TEXTO, /^cidade$/i), estado: achar(TEXTO.concat(['tagger']), /^estado( \(uf\))?$|^uf$/i) };
+  }
+
+  function lerGruposEndereco() {
+    todos('#grupos-endereco select[data-g]').forEach(function (sel) {
+      var g = estado.gruposEndereco[Number(sel.getAttribute('data-g'))];
+      if (g) g[sel.getAttribute('data-p')] = sel.value;
+    });
+  }
+
+  function renderGruposEndereco() {
+    var ativos = camposAtivos();
+    var TEXTO = ['text', 'textarea'];
+    var tiposPorPapel = { cep: TIPOS_DE_CAMPO, rua: TEXTO, bairro: TEXTO, cidade: TEXTO, estado: TEXTO.concat(['tagger']) };
+    var varios = estado.gruposEndereco.length > 1;
+    $('grupos-endereco').innerHTML = estado.gruposEndereco.map(function (g, k) {
+      var selects = PAPEIS_END.map(function (p) {
+        var lista = ativos.filter(function (c) { return tiposPorPapel[p[0]].indexOf(c.type) >= 0; });
+        var id = 'end-' + p[0] + (k ? '-' + k : '');
+        return '<div><label class="rotulo" for="' + id + '">' + p[1] + '</label><select id="' + id + '" data-g="' + k + '" data-p="' + p[0] + '">' +
+          '<option value="">' + (p[0] === 'cep' ? 'Escolha o campo…' : 'Não preencher') + '</option>' +
+          lista.map(function (c) {
+            return '<option value="' + c.id + '"' + (String(c.id) === g[p[0]] ? ' selected' : '') + '>' + esc(c.title) + ' · ' + c.id + '</option>';
+          }).join('') + '</select></div>';
+      }).join('');
+      return '<div class="grupo-endereco">' +
+        (varios ? '<div class="grupo-topo"><b>CEP ' + (k + 1) + '</b><button type="button" class="btn link" data-acao="rem-endereco" data-k="' + k + '">Remover</button></div>' : '') +
+        '<div class="grade tres">' + selects + '</div></div>';
+    }).join('');
   }
 
   function testarApiCep() {
@@ -782,11 +828,12 @@
       if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { /* sem JSON */ } }
       var end = V.enderecoDaResposta(d);
       if (!end.encontrado) { saida.className = 'resultado erro'; saida.textContent = '✕ A API respondeu, mas não encontrou esse CEP. O envio seria bloqueado.'; return; }
-      var estadoVal = V.valorDoEstado(end.uf, regra.opcoesEstado);
+      var g0 = (regra.enderecos || [])[0] || {};
+      var estadoVal = V.valorDoEstado(end.uf, g0.opcoesEstado);
       saida.className = 'resultado ok';
       saida.textContent = '✓ Encontrado — Rua: ' + (end.rua || '(vazio)') + ' · Bairro: ' + (end.bairro || '(vazio)') +
         ' · Cidade: ' + (end.cidade || '(vazio)') + ' · Estado: ' + (end.uf || '(vazio)') +
-        (regra.endereco && regra.endereco.estado && regra.opcoesEstado ? (estadoVal ? ' (opção da lista: ' + estadoVal + ')' : ' (nenhuma opção da lista de estados para ' + end.uf + ')') : '');
+        (g0.estado && g0.opcoesEstado ? (estadoVal ? ' (opção da lista: ' + estadoVal + ')' : ' (nenhuma opção da lista de estados para ' + end.uf + ')') : '');
     }, function (e) {
       var st = e && e.status;
       saida.className = 'resultado erro';
@@ -1092,19 +1139,26 @@
       return r;
     }
     if (r.tipo === 'endereco_cep') {
-      r.campos = $('end-cep').value ? [Number($('end-cep').value)] : [];
-      r.endereco = {};
+      lerGruposEndereco();
       r.nomes = {};
       r.camposNumericos = [];
-      ['rua', 'bairro', 'cidade', 'estado'].forEach(function (k) { var v = $('end-' + k).value; if (v) r.endereco[k] = Number(v); });
-      r.campos.concat(Object.keys(r.endereco).map(function (k) { return r.endereco[k]; })).forEach(function (id) {
-        var f = estado.camposPorId[String(id)];
-        if (f) r.nomes[String(id)] = f.title;
+      r.enderecos = estado.gruposEndereco.map(function (g) {
+        var o = {};
+        PAPEIS_END.forEach(function (p) {
+          if (!g[p[0]]) return;
+          o[p[0]] = Number(g[p[0]]);
+          var f = estado.camposPorId[g[p[0]]];
+          if (f) r.nomes[g[p[0]]] = f.title;
+        });
+        var fe = o.estado && estado.camposPorId[String(o.estado)];
+        if (fe && fe.type === 'tagger') o.opcoesEstado = V.opcoesDeEstado(fe.custom_field_options);
+        return o;
       });
-      var fc = estado.camposPorId[String(r.campos[0])];
-      if (fc && (fc.type === 'integer' || fc.type === 'decimal')) r.camposNumericos = r.campos.slice();
-      var fe = r.endereco.estado && estado.camposPorId[String(r.endereco.estado)];
-      r.opcoesEstado = fe && fe.type === 'tagger' ? V.opcoesDeEstado(fe.custom_field_options) : undefined;
+      r.campos = r.enderecos.map(function (g) { return g.cep; }).filter(Boolean);
+      r.campos.forEach(function (id) {
+        var fc = estado.camposPorId[String(id)];
+        if (fc && (fc.type === 'integer' || fc.type === 'decimal')) r.camposNumericos.push(id);
+      });
       r.bloquearEnchimento = undefined;
     }
     if (r.tipo === 'dados_bancarios') {
@@ -1198,9 +1252,23 @@
       if (!regra.nomeRegra) { erroEditor('Dê um nome para a regra.'); $('nome-regra').focus(); return; }
       if (estado.condicoes.some(function (c) { return !c.campo; })) { erroEditor('Escolha o campo de todas as condições (ou remova as vazias).'); return; }
     } else if (regra.tipo === 'endereco_cep') {
-      if (!regra.campos.length) { erroEditor('Escolha o campo do CEP.'); return; }
-      if (!Object.keys(regra.endereco).length) { erroEditor('Escolha pelo menos um campo para preencher (rua, bairro, cidade ou estado).'); return; }
-      if (Object.keys(regra.endereco).some(function (k) { return regra.endereco[k] === regra.campos[0]; })) { erroEditor('O campo do CEP não pode receber o endereço.'); return; }
+      var nomeGrupo = function (k) { return regra.enderecos.length > 1 ? ' (CEP ' + (k + 1) + ')' : ''; };
+      for (var k = 0; k < regra.enderecos.length; k++) {
+        var g = regra.enderecos[k];
+        if (!g.cep) { erroEditor('Escolha o campo do CEP' + nomeGrupo(k) + '.'); return; }
+        if (!['rua', 'bairro', 'cidade', 'estado'].some(function (p) { return g[p]; })) { erroEditor('Escolha pelo menos um campo para preencher' + nomeGrupo(k) + '.'); return; }
+        if (['rua', 'bairro', 'cidade', 'estado'].some(function (p) { return g[p] === g.cep; })) { erroEditor('O campo do CEP não pode receber o endereço' + nomeGrupo(k) + '.'); return; }
+      }
+      var usados = {};
+      var repetido = null;
+      regra.enderecos.forEach(function (gr) {
+        ['cep', 'rua', 'bairro', 'cidade', 'estado'].forEach(function (p) {
+          if (!gr[p]) return;
+          if (usados[gr[p]]) repetido = estado.camposPorId[String(gr[p])];
+          usados[gr[p]] = true;
+        });
+      });
+      if (repetido) { erroEditor('O campo "' + repetido.title + '" foi escolhido em mais de um lugar. Cada CEP precisa dos seus próprios campos.'); return; }
     } else if (regra.tipo === 'dados_bancarios') {
       var distintos = regra.campos.filter(function (id, k) { return regra.campos.indexOf(id) === k; });
       if (regra.campos.length !== 3 || distintos.length !== 3) { erroEditor('Escolha três campos diferentes para banco, agência e conta.'); return; }

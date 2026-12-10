@@ -139,8 +139,9 @@
     var cep = soDigitos(item.valor);
     if (cep.length !== 8) return Promise.resolve(null);
     return consultarCep(r, cep).then(function (res) {
-      if (res.status !== 'ok' || preenchidoPara[r.regraId] === cep) return res;
-      preenchidoPara[r.regraId] = cep;
+      var chave = r.regraId + '|' + r.campo;
+      if (res.status !== 'ok' || preenchidoPara[chave] === cep) return res;
+      preenchidoPara[chave] = cep;
       return preencherEndereco(r, res.endereco).then(function (nomes) {
         if (avisar && nomes.length) client.invoke('notify', 'Endereço preenchido pelo CEP: ' + nomes.join(', ') + '.', 'notice');
         return res;

@@ -71,14 +71,9 @@
 
             <div id="bloco-endereco" hidden>
               <p class="aviso info">Quando o agente digita um CEP válido, o app consulta a <b>API de endereço</b> e preenche os campos abaixo. Só preenche campos vazios (a não ser que você ligue "Sobrescrever"). CEP que a API não encontra bloqueia o envio. Se a API estiver fora do ar, o agente não é travado.</p>
-              <div class="grade tres">
-                <div><label class="rotulo" for="end-cep">Campo do CEP</label><select id="end-cep"></select></div>
-                <div><label class="rotulo" for="end-rua">Rua</label><select id="end-rua"></select></div>
-                <div><label class="rotulo" for="end-bairro">Bairro</label><select id="end-bairro"></select></div>
-                <div><label class="rotulo" for="end-cidade">Cidade</label><select id="end-cidade"></select></div>
-                <div><label class="rotulo" for="end-estado">Estado</label><select id="end-estado"></select></div>
-              </div>
-              <p class="dica">Deixe "Não preencher" nos campos que o app não deve mexer. O Estado pode ser texto (recebe a UF, ex.: RN) ou lista suspensa (o app escolhe a opção da UF).</p>
+              <div id="grupos-endereco"></div>
+              <button type="button" class="btn" data-acao="add-endereco">+ Adicionar outro CEP</button>
+              <p class="dica">Cada CEP preenche os seus próprios campos. Deixe "Não preencher" nos campos que o app não deve mexer. O Estado pode ser texto (recebe a UF, ex.: RN) ou lista suspensa (o app escolhe a opção da UF).</p>
             </div>
 
             <div id="bloco-negocio" hidden>

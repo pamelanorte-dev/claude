@@ -745,7 +745,7 @@
       prefixos: 'Letras aceitas no início', minDigitos: 'Mínimo de dígitos', maxDigitos: 'Máximo de dígitos',
       minCaracteres: 'Mínimo de caracteres', maxCaracteres: 'Máximo de caracteres', regex: 'Expressão regular',
       maxDigitosAgencia: 'Máximo de números na agência', maxDigitosConta: 'Máximo de números na conta',
-      endereco: 'Campos do endereço', sobrescrever: 'Sobrescrever endereço já preenchido', permitirCepNaoEncontrado: 'Aceitar CEP não encontrado',
+      endereco: 'Campos do endereço', enderecos: 'CEPs e campos do endereço', sobrescrever: 'Sobrescrever endereço já preenchido', permitirCepNaoEncontrado: 'Aceitar CEP não encontrado',
       cabecalhoChave: 'Cabeçalho da chave da API', urlApi: 'Endereço da API'
     };
     var IGNORAR = { id: true, nomes: true, opcoesEstado: true };
@@ -785,6 +785,16 @@
         if (JSON.stringify(a[k] === undefined ? null : a[k]) === JSON.stringify(b[k] === undefined ? null : b[k])) return;
         var rot = ROTULOS[k] || k;
         if (k === 'condicoes') { linhas.push(rot + ': alteradas (' + (a[k] || []).length + ' → ' + (b[k] || []).length + ')'); return; }
+        if (k === 'enderecos') {
+          var desc = function (lista, r) {
+            return (lista || []).map(function (g) {
+              return ctx.nomeDoCampo(r, g.cep) + ' → ' + ['rua', 'bairro', 'cidade', 'estado'].filter(function (p) { return g[p]; })
+                .map(function (p) { return ctx.nomeDoCampo(r, g[p]); }).join(', ');
+            }).join(' | ');
+          };
+          linhas.push(rot + ': ' + (desc(a[k], a) || '(vazio)') + ' ⇒ ' + (desc(b[k], b) || '(vazio)'));
+          return;
+        }
         if (Array.isArray(a[k]) || Array.isArray(b[k])) {
           var antes = (a[k] || []).map(String), depois = (b[k] || []).map(String);
           var add = (b[k] || []).filter(function (x) { return antes.indexOf(String(x)) < 0; });

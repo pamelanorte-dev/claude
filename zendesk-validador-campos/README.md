@@ -42,6 +42,7 @@ Comportamentos de segurança:
 
 Tipo de regra **Endereço pelo CEP**: quando o agente digita um CEP válido, o app consulta a API de endereço do Kong (`https://apis.redekasa.com/support/user/v1/mm/address/by-zipcode/{cep}`) e preenche **Rua, Bairro, Cidade e Estado** nos campos escolhidos na regra.
 
+- **Vários CEPs na mesma regra:** botão **+ Adicionar outro CEP**; cada CEP tem os seus próprios campos de Rua, Bairro, Cidade e Estado (um mesmo campo não pode ser usado por dois CEPs).
 - Só preenche campos **vazios** (opção *Sobrescrever* para trocar os preenchidos). Estado em lista suspensa recebe a opção da UF (ex.: "Rio Grande do Norte - RN"); em campo de texto recebe a UF.
 - CEP que a API **não encontra** bloqueia o envio (opção *Aceitar CEP que a API não encontra* para não bloquear). O formato do CEP é conferido como na regra de CEP.
 - Se a API **falhar ou demorar**, o agente não é travado: só não preenche. No salvamento, o app espera no máximo 6 segundos pela consulta.

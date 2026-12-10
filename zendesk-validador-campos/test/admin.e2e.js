@@ -362,7 +362,10 @@ async function abrir(browser, antes) {
     { id: 55080608953115, title: 'Bairro', type: 'text', active: true },
     { id: 55080530568859, title: 'Cidade', type: 'text', active: true },
     { id: 40102188842651, title: 'Estado', type: 'tagger', active: true, custom_field_options: [
-      { name: 'Acre - AC', value: 'ticket_field_acre_ac' }, { name: 'Rio Grande do Norte - RN', value: 'ticket_field_rio_grande_do_norte_rn' }] }
+      { name: 'Acre - AC', value: 'ticket_field_acre_ac' }, { name: 'Rio Grande do Norte - RN', value: 'ticket_field_rio_grande_do_norte_rn' }] },
+    { id: 40101989024155, title: 'Rua', type: 'text', active: true },
+    { id: 40101980440859, title: 'Cidade', type: 'text', active: true },
+    { id: 55080634077595, title: 'Estado (UF)', type: 'text', active: true }
   ];`);
   await end.waitForSelector('#btn-nova');
   await end.click('#btn-nova');
@@ -386,17 +389,44 @@ async function abrir(browser, antes) {
   const ch = await end.evaluate(() => window.__apiChamadas[1]);
   assert.strictEqual(ch.url, 'https://apis.redekasa.com/support/user/v1/mm/address/by-zipcode/59124480');
   assert.deepStrictEqual(ch.headers, { apikey: '{{setting.chave_api_endereco}}' });
+  // Segundo CEP, com os seus próprios campos.
+  await end.click('[data-acao="add-endereco"]');
+  assert.strictEqual(await end.$$eval('.grupo-endereco', (g) => g.length), 2);
+  await end.selectOption('#end-cep-1', '40101977451035');
+  await end.selectOption('#end-rua-1', '40101989024155');
+  // Campo repetido em dois CEPs não é aceito.
+  await end.selectOption('#end-cidade-1', '55080530568859');
+  await end.click('#btn-salvar-regra');
+  assert.match(await end.textContent('#erro-form'), /"Cidade" foi escolhido em mais de um lugar/);
+  await end.selectOption('#end-cidade-1', '40101980440859');
+  await end.selectOption('#end-estado-1', '55080634077595');
+  // Remover e adicionar de novo mantém o que já foi escolhido no 1º CEP.
+  await end.click('[data-acao="add-endereco"]');
+  await end.click('[data-acao="rem-endereco"][data-k="2"]');
+  assert.strictEqual(await end.inputValue('#end-rua'), '55081121505947');
+  assert.strictEqual(await end.inputValue('#end-rua-1'), '40101989024155');
   if (pastaPrints) await end.screenshot({ path: path.join(pastaPrints, 'admin-endereco.png'), fullPage: true });
   await end.click('#btn-salvar-regra');
   await end.waitForSelector('#editor', { state: 'hidden' });
   const salvoEnd = await lerSalvo(end);
   assert.strictEqual(salvoEnd[0].tipo, 'endereco_cep');
-  assert.deepStrictEqual(salvoEnd[0].campos, [56148796469019]);
-  assert.deepStrictEqual(salvoEnd[0].endereco, { rua: 55081121505947, bairro: 55080608953115, cidade: 55080530568859, estado: 40102188842651 });
-  assert.deepStrictEqual(salvoEnd[0].opcoesEstado, { AC: 'ticket_field_acre_ac', RN: 'ticket_field_rio_grande_do_norte_rn' });
+  assert.deepStrictEqual(salvoEnd[0].campos, [56148796469019, 40101977451035]);
+  assert.deepStrictEqual(salvoEnd[0].enderecos, [
+    { cep: 56148796469019, rua: 55081121505947, bairro: 55080608953115, cidade: 55080530568859, estado: 40102188842651,
+      opcoesEstado: { AC: 'ticket_field_acre_ac', RN: 'ticket_field_rio_grande_do_norte_rn' } },
+    { cep: 40101977451035, rua: 40101989024155, cidade: 40101980440859, estado: 55080634077595 }
+  ]);
+  assert.deepStrictEqual(salvoEnd[0].camposNumericos, [40101977451035], 'CEP Numérico nunca recebe máscara');
   assert.strictEqual(salvoEnd[0].cabecalhoChave, 'apikey');
   assert.match(await end.textContent('.regra'), /preenche rua, bairro, cidade, estado/);
-  assert.strictEqual(lerRegras(JSON.stringify(salvoEnd)).length, 1);
+  const expandidas = lerRegras(JSON.stringify(salvoEnd));
+  assert.strictEqual(expandidas.length, 2);
+  assert.deepStrictEqual(expandidas[1].endereco, { rua: '40101989024155', cidade: '40101980440859', estado: '55080634077595' });
+  // Ao editar, os dois CEPs voltam como foram salvos.
+  await end.click('.regra [data-acao="editar"]');
+  assert.strictEqual(await end.$$eval('.grupo-endereco', (g) => g.length), 2);
+  assert.strictEqual(await end.inputValue('#end-estado-1'), '55080634077595');
+  await end.click('footer [data-acao="fechar"]');
   await end.close();
 
   await browser.close();

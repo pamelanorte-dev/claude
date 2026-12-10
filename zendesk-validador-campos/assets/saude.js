@@ -119,19 +119,19 @@
           }
         });
         // Endereço pelo CEP: os campos que recebem rua, bairro, cidade e estado também precisam existir.
-        if (r.tipo === 'endereco_cep' && r.endereco) {
+        if (r.tipo === 'endereco_cep') (r.enderecos || [Object.assign({}, r.endereco || {}, { opcoesEstado: r.opcoesEstado })]).forEach(function (g) {
           var ROT = { rua: 'Rua', bairro: 'Bairro', cidade: 'Cidade', estado: 'Estado' };
           Object.keys(ROT).forEach(function (k) {
-            var alvo = r.endereco[k] ? s(r.endereco[k]) : '';
+            var alvo = g[k] ? s(g[k]) : '';
             if (!alvo) return;
             var ca = campos[alvo];
             if (!ca) add('erro', i, alvo, 'Campo de ' + ROT[k] + ' excluído (' + alvo + ')', 'O endereço não é mais preenchido nesse campo. Escolha outro na regra.');
             else if (ca.active === false) add('aviso', i, alvo, 'Campo de ' + ROT[k] + ' desativado: ' + ca.title, '');
-            else if (k === 'estado' && ca.type === 'tagger' && !(r.opcoesEstado && Object.keys(r.opcoesEstado).length)) {
+            else if (k === 'estado' && ca.type === 'tagger' && !(g.opcoesEstado && Object.keys(g.opcoesEstado).length)) {
               add('aviso', i, alvo, 'Estado sem opções ligadas às UFs', 'Abra a regra e salve de novo para o app reconhecer as opções da lista de estados.');
             }
           });
-        }
+        });
         if (ativa && ids.length && !camposOk) {
           add('erro', i, null, 'A regra não valida nenhum campo', 'Todos os campos dela foram excluídos, desativados ou mudaram de tipo.');
         }

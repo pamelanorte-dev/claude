@@ -665,6 +665,9 @@
       delete r.campo;
       delete r.nome;
       if (r.tipo === 'solicitante_cliente') r.campos = [CAMPO_SOLICITANTE];
+      if (r.tipo === 'endereco_cep' && Array.isArray(r.enderecos)) {
+        r.campos = r.enderecos.map(function (g) { return g && g.cep; }).filter(Boolean);
+      }
       if (r.tipo === 'bloqueio') {
         if (!Array.isArray(r.condicoes)) r.condicoes = [];
         r.condicoes.forEach(function (c, k) {
@@ -690,11 +693,23 @@
         delete r.camposNumericos;
       } else if (!Array.isArray(r.campos) || !r.campos.length) throw new Error('Regra #' + (i + 1) + ' sem campos.');
       if (r.tipo === 'endereco_cep') {
-        if (r.campos.length !== 1) throw new Error('Regra #' + (i + 1) + ': escolha só o campo do CEP.');
-        var alvos = r.endereco && typeof r.endereco === 'object' ? r.endereco : {};
-        if (!['rua', 'bairro', 'cidade', 'estado'].some(function (k) { return alvos[k]; })) {
-          throw new Error('Regra #' + (i + 1) + ': escolha pelo menos um campo para preencher (rua, bairro, cidade ou estado).');
+        // Formato antigo (um CEP): { campos: [cep], endereco: {...}, opcoesEstado } -> enderecos: [{ cep, ... }].
+        if (!Array.isArray(r.enderecos)) {
+          r.enderecos = [Object.assign({ cep: (r.campos || [])[0] }, r.endereco || {}, r.opcoesEstado ? { opcoesEstado: r.opcoesEstado } : {})];
         }
+        delete r.endereco;
+        delete r.opcoesEstado;
+        var vistosCep = {};
+        r.enderecos.forEach(function (g, k) {
+          var onde = r.enderecos.length > 1 ? ' (CEP ' + (k + 1) + ')' : '';
+          if (!g || !g.cep) throw new Error('Regra #' + (i + 1) + ': escolha o campo do CEP' + onde + '.');
+          if (vistosCep[String(g.cep)]) throw new Error('Regra #' + (i + 1) + ': o mesmo campo de CEP aparece duas vezes.');
+          vistosCep[String(g.cep)] = true;
+          if (!PAPEIS_ENDERECO.some(function (p) { return g[p]; })) {
+            throw new Error('Regra #' + (i + 1) + ': escolha pelo menos um campo para preencher (rua, bairro, cidade ou estado)' + onde + '.');
+          }
+        });
+        r.campos = r.enderecos.map(function (g) { return g.cep; });
         if (r.urlApi && String(r.urlApi).indexOf('{cep}') < 0) throw new Error('Regra #' + (i + 1) + ': o endereço da API precisa ter {cep} no lugar do CEP.');
       }
       if (r.tipo === 'dados_bancarios') {
@@ -732,6 +747,7 @@
   }
 
   var PAPEIS_BANCO = ['banco', 'agencia', 'conta'];
+  var PAPEIS_ENDERECO = ['rua', 'bairro', 'cidade', 'estado'];
 
   // Uma regra por campo. Campos Numéricos/Decimais do Zendesk nunca recebem máscara.
   // Regra de negócio vira uma só (campo "regra:<id>"); dados bancários guardam os três campos juntos.
@@ -756,6 +772,14 @@
         copia.regraId = chaveRegra(r);
         copia.nome = (r.nomes && r.nomes[id]) || undefined;
         if (r.camposNumericos && r.camposNumericos.map(String).indexOf(id) >= 0) copia.mascara = false;
+        if (r.tipo === 'endereco_cep') {
+          // Cada CEP preenche os seus próprios campos de endereço.
+          var g = (r.enderecos || []).filter(function (x) { return String(x.cep) === String(id); })[0] || {};
+          copia.endereco = {};
+          PAPEIS_ENDERECO.forEach(function (p) { if (g[p]) copia.endereco[p] = String(g[p]); });
+          copia.opcoesEstado = g.opcoesEstado;
+          delete copia.enderecos;
+        }
         if (r.tipo === 'dados_bancarios') {
           copia.papel = PAPEIS_BANCO[posicao];
           copia.camposBanco = { banco: r.campos[0], agencia: r.campos[1], conta: r.campos[2] };
