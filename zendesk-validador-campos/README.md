@@ -23,7 +23,7 @@ Cada regra define:
 
 Além de validar o preenchimento, uma regra pode **bloquear o envio numa situação**. Na tela de admin, em **Nova regra**, escolha **Regra de negócio** e monte:
 - **Nome da regra** (aparece para o agente e no Painel) e **formulários** onde vale
-- **Condições** (todas precisam acontecer): qualquer campo do ticket (lista suspensa, múltipla escolha, caixa de seleção, texto, número, data) com *é um destes*, *não é nenhum destes*, *está vazio*, *está preenchido*, *contém*; o **Canal do ticket** (ticket novo aberto pelo agente, e-mail, web, chat, mensageria/WhatsApp, telefone, API, outro); e o **Solicitante** (*está vazio*, *é um agente ou admin*, *é o próprio agente que está salvando*, *é um cliente*, *está preenchido*)
+- **Condições**, juntadas com **E** (todas precisam acontecer) ou com **OU** (basta uma acontecer), à escolha em cada regra: qualquer campo do ticket (lista suspensa, múltipla escolha, caixa de seleção, texto, número, data) com *é um destes*, *não é nenhum destes*, *está vazio*, *está preenchido*, *contém*; o **Canal do ticket** (ticket novo aberto pelo agente, e-mail, web, chat, mensageria/WhatsApp, telefone, API, outro); e o **Solicitante** (*está vazio*, *é um agente ou admin*, *é o próprio agente que está salvando*, *é um cliente*, *está preenchido*)
 - **Bloquear quando o ticket for salvo como** (ex.: Em espera), **quem é validado** e a **mensagem** que aparece na janela
 
 Exemplos:

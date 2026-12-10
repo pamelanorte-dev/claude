@@ -564,9 +564,12 @@
       default: return false;
     }
   }
+  // juncao 'ou': basta uma condição acontecer; padrão 'e': todas precisam acontecer.
   function condicoesAtendidas(regra, valores, canal, visiveis) {
     var lista = regra.condicoes || [];
-    return lista.every(function (c) { return condicaoAtendida(c, valores || {}, canal, visiveis); });
+    var vale = function (c) { return condicaoAtendida(c, valores || {}, canal, visiveis); };
+    if (regra.juncao === 'ou' && lista.length) return lista.some(vale);
+    return lista.every(vale);
   }
 
   var CAMPO_SOLICITANTE = 'solicitante';
@@ -730,6 +733,7 @@
           return true;
         });
         r.formatar = false;
+        if (r.juncao !== 'ou') delete r.juncao;
         delete r.camposNumericos;
       } else if (!Array.isArray(r.campos) || !r.campos.length) throw new Error('Regra #' + (i + 1) + ' sem campos.');
       if (r.tipo === 'endereco_cep') {
@@ -853,6 +857,47 @@
       condicaoOk(regra.funcoes, regra.funcoesModo, contexto.funcoes || []);
   }
 
+  // Exemplo válido que respeita a configuração da regra (letras do pedido, mínimo de dígitos…).
+  function exemploDaRegra(regra) {
+    var tipo = regra.tipo;
+    var base = (descricoes[tipo] || {}).exemplo || '';
+    var digitos = function (n) { var s = ''; for (var i = 0; i < n; i++) s += String((i + 1) % 10); return s; };
+    var lista = [];
+    if (tipo === 'pedido') {
+      var n = Math.max(Number(regra.minDigitos) || Math.min(Number(regra.maxDigitos) || 8, 8), 1);
+      var corpo = digitos(n);
+      var pre = regra.prefixos === undefined ? ['R'] : regra.prefixos;
+      var suf = regra.sufixos || [];
+      lista.push((pre[0] || '') + corpo);
+      if (suf.length) lista.push((pre[0] || '') + corpo + suf[0]);
+      if (pre.length) lista.push(corpo);
+    } else if (tipo === 'numero') {
+      lista.push(digitos(Math.max(Number(regra.minDigitos) || Math.min(Number(regra.maxDigitos) || 6, 6), 1)));
+    } else if (tipo === 'texto') {
+      var t = 'Cliente informou o problema';
+      var min = Number(regra.minCaracteres) || 0;
+      while (t.length < min) t += ' e mais detalhes';
+      if (regra.maxCaracteres && t.length > regra.maxCaracteres) t = t.slice(0, Math.max(Number(regra.maxCaracteres), min));
+      lista.push(t);
+    } else if (tipo === 'moeda') {
+      var v = 1500.9;
+      if (regra.minimo !== undefined && regra.minimo !== '' && v < Number(regra.minimo)) v = Number(regra.minimo);
+      if (regra.maximo !== undefined && regra.maximo !== '' && v > Number(regra.maximo)) v = Number(regra.maximo);
+      lista.push(v.toFixed(2).replace('.', ','));
+    } else if (tipo === 'percentual') {
+      var p = 12.5;
+      if (regra.maximo && p > Number(regra.maximo)) p = Number(regra.maximo);
+      lista.push(String(p).replace('.', ','));
+    } else {
+      lista.push(base);
+    }
+    var cfg = Object.assign({}, regra, { mensagem: '' });
+    var validos = lista.filter(function (x) {
+      try { return x !== '' && tipos[tipo] && tipos[tipo](x, cfg).ok; } catch (e) { return false; }
+    });
+    return validos.length ? validos : (base ? [base] : []);
+  }
+
   // Mensagem padrão de erro de cada tipo (para mostrar como exemplo na tela de admin).
   function mensagemPadrao(tipo) {
     var exemplos = { cep: 'abc', endereco_cep: 'abc', moeda: 'abc', percentual: 'abc', cpf: 'abc', cnpj: 'abc', cpf_cnpj: 'abc',
@@ -883,6 +928,7 @@
     lerRegras: lerRegras,
     aplicaAoContexto: aplicaAoContexto,
     mensagemPadrao: mensagemPadrao,
+    exemploDaRegra: exemploDaRegra,
     ehEnchimento: ehEnchimento,
     descricoes: descricoes,
     tipos: Object.keys(tipos),

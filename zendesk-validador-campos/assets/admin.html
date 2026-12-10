@@ -79,7 +79,12 @@
             <div id="bloco-negocio" hidden>
               <label class="rotulo" for="nome-regra">Nome da regra <span class="dica">aparece para o agente e no Painel</span></label>
               <input type="text" id="nome-regra" maxlength="80" placeholder="Ex.: Entrega atrasada não pode ir para Em espera">
-              <label class="rotulo">Quando bloquear <span class="dica">bloqueia quando todas as condições acontecem ao mesmo tempo</span></label>
+              <label class="rotulo">Quando bloquear</label>
+              <div class="segmentado" role="radiogroup" aria-label="Como juntar as condições">
+                <label><input type="radio" name="juncao" value="e" checked><span>Todas as condições (E)</span></label>
+                <label><input type="radio" name="juncao" value="ou"><span>Qualquer uma (OU)</span></label>
+              </div>
+              <p class="dica" id="dica-juncao">Bloqueia quando todas as condições acontecem ao mesmo tempo.</p>
               <div id="condicoes"></div>
               <button type="button" class="btn" data-acao="add-condicao">+ Adicionar condição</button>
             </div>

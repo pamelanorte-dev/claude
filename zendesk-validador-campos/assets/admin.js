@@ -361,7 +361,7 @@
       var chipsCampos = negocio
         ? '<div class="nome-negocio">' + esc(r.nomeRegra || 'Regra de negócio') + '</div>' +
           '<div class="resumo-condicoes">Bloqueia quando ' + ((r.condicoes || []).length
-            ? (r.condicoes || []).map(function (c) { return descreverCondicao(c, true); }).join(' <span class="e">e</span> ')
+            ? (r.condicoes || []).map(function (c) { return descreverCondicao(c, true); }).join(' <span class="e">' + (r.juncao === 'ou' ? 'ou' : 'e') + '</span> ')
             : 'o ticket é salvo no status escolhido') + '</div>'
         : r.campos.slice(0, 8).map(function (id, k) {
           var alerta = faltando.indexOf(id) >= 0;
@@ -915,13 +915,26 @@
     return c.valores.length === 1 ? '1 opção marcada' : c.valores.length + ' opções marcadas (vale qualquer uma delas)';
   }
 
+  function juncaoAtual() {
+    var el = document.querySelector('input[name=juncao]:checked');
+    return el && el.value === 'ou' ? 'ou' : 'e';
+  }
+  todos('input[name=juncao]').forEach(function (el) {
+    el.addEventListener('change', function () {
+      $('dica-juncao').textContent = juncaoAtual() === 'ou'
+        ? 'Bloqueia quando pelo menos uma das condições acontecer.'
+        : 'Bloqueia quando todas as condições acontecem ao mesmo tempo.';
+      renderCondicoes();
+    });
+  });
+
   function renderCondicoes() {
     var campos = camposParaCondicao();
     $('condicoes').innerHTML = estado.condicoes.map(function (c, k) {
       var ops = c.campo ? opsPara(c.campo) : [];
       return '<div class="condicao" data-k="' + k + '">' +
         '<div class="cond-linha">' +
-          '<span class="cond-e">' + (k ? 'e' : 'se') + '</span>' +
+          '<span class="cond-e">' + (k ? juncaoAtual() : 'se') + '</span>' +
           '<select data-c="campo" data-k="' + k + '" aria-label="Campo da condição ' + (k + 1) + '">' +
             '<option value="">Escolha o campo…</option>' +
             '<option value="' + V.CAMPO_CANAL + '"' + (c.campo === V.CAMPO_CANAL ? ' selected' : '') + '>Canal do ticket (por onde chegou)</option>' +
@@ -994,9 +1007,6 @@
   function renderOpcoesTipo(regra) {
     var tipo = $('tipo').value;
     var desc = V.descricoes[tipo] || { opcoes: [] };
-    $('exemplo-tipo').textContent = tipo === 'solicitante_cliente'
-      ? 'Bloqueia quando o solicitante estiver vazio ou for um agente ou administrador.'
-      : 'Exemplo válido: ' + desc.exemplo;
     var checks = '', campos = '';
     desc.opcoes.forEach(function (k) {
       var o = CAMPOS_OPCAO[k];
@@ -1014,6 +1024,32 @@
     });
     $('opcoes-tipo').innerHTML = (campos ? '<div class="grade">' + campos + '</div>' : '') + checks;
     atualizarPlaceholderMensagem();
+    atualizarExemplos();
+  }
+
+  // Exemplos da tela de acordo com o que está configurado agora (letras do pedido, dígitos, mensagem…).
+  function atualizarExemplos() {
+    if (ehNegocio()) return;
+    var tipo = $('tipo').value;
+    if (tipo === 'solicitante_cliente') {
+      $('exemplo-tipo').textContent = 'Bloqueia quando o solicitante estiver vazio ou for um agente ou administrador.';
+      return;
+    }
+    if (tipo === 'dados_bancarios') { $('exemplo-tipo').textContent = 'Exemplo válido: Itaú (341), agência 1234, conta 12345-1'; return; }
+    var ex = [];
+    try { ex = V.exemploDaRegra(regraDoFormulario()); } catch (e) { ex = [(V.descricoes[tipo] || {}).exemplo || '']; }
+    $('exemplo-tipo').textContent = ex.length ? 'Exemplo' + (ex.length > 1 ? 's válidos: ' : ' válido: ') + ex.join(' · ') : '';
+    $('teste-valor').placeholder = ex.length ? 'Ex.: ' + ex[0] : '';
+  }
+
+  // Mensagem padrão com a configuração atual (ex.: letras aceitas do pedido).
+  function mensagemPadraoDaRegra() {
+    try {
+      var r = Object.assign(regraDoFormulario(), { mensagem: '' });
+      var res = V.validar('abc', Object.assign({}, r, { campos: [1] }));
+      if (!res.ok && res.erro) return res.erro;
+    } catch (e) { /* usa o padrão do tipo */ }
+    return V.mensagemPadrao($('tipo').value);
   }
 
   function atualizarPlaceholderMensagem() {
@@ -1027,7 +1063,7 @@
     }
     var padrao = $('tipo').value === 'solicitante_cliente'
       ? 'O solicitante (Nome) é um agente. Troque pelo cliente (usuário final).'
-      : V.mensagemPadrao($('tipo').value);
+      : mensagemPadraoDaRegra();
     $('mensagem').placeholder = padrao ? 'Padrão: ' + padrao : 'Ex.: Informe o valor no formato correto.';
   }
 
@@ -1056,6 +1092,10 @@
     var negocio = regra.tipo === 'bloqueio';
     marcarRadio('modoRegra', negocio ? 'negocio' : 'preenchimento');
     $('nome-regra').value = regra.nomeRegra || '';
+    marcarRadio('juncao', regra.juncao === 'ou' ? 'ou' : 'e');
+    $('dica-juncao').textContent = regra.juncao === 'ou'
+      ? 'Bloqueia quando pelo menos uma das condições acontecer.'
+      : 'Bloqueia quando todas as condições acontecem ao mesmo tempo.';
     estado.condicoes = (regra.condicoes || []).map(function (c) {
       return { campo: String(c.campo), op: c.op, valores: (c.valores || []).map(String), busca: '' };
     });
@@ -1127,6 +1167,7 @@
     if (ehNegocio()) {
       r.tipo = 'bloqueio';
       r.nomeRegra = $('nome-regra').value.trim();
+      if (juncaoAtual() === 'ou') r.juncao = 'ou';
       r.condicoes = estado.condicoes.filter(function (c) { return c.campo; }).map(function (c) {
         var especial = c.campo === V.CAMPO_CANAL || c.campo === V.CAMPO_SOLICITANTE;
         var o = { campo: especial ? c.campo : Number(c.campo), op: c.op };
@@ -1247,6 +1288,8 @@
     if (['busca-campo', 'busca-form', 'busca-grupo'].indexOf(ev.target.id) < 0) testar();
   });
   $('form-regra').addEventListener('change', testar);
+  $('opcoes-tipo').addEventListener('input', function () { atualizarExemplos(); atualizarPlaceholderMensagem(); });
+  $('opcoes-tipo').addEventListener('change', function () { atualizarExemplos(); atualizarPlaceholderMensagem(); });
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('editor').hidden) fecharEditor(); });
 
   function erroEditor(msg) {

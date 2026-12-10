@@ -159,6 +159,21 @@ async function abrir(browser, antes) {
   assert.match(await page.textContent('#teste-resultado'), /Aceito/);
   await page.fill('#teste-valor', 'Z123');
   assert.match(await page.textContent('#teste-resultado'), /Bloqueado/);
+  // Exemplos e mensagem padrão seguem a configuração da regra.
+  assert.strictEqual(await page.textContent('#exemplo-tipo'), 'Exemplos válidos: R12345678 · 12345678');
+  await page.fill('[data-opcao="minDigitos"]', '6');
+  await page.fill('[data-opcao="sufixos"]', 'A, B');
+  assert.strictEqual(await page.textContent('#exemplo-tipo'), 'Exemplos válidos: R123456 · R123456A · 123456');
+  assert.strictEqual(await page.getAttribute('#teste-valor', 'placeholder'), 'Ex.: R123456');
+  assert.match(await page.getAttribute('#mensagem', 'placeholder'), /no fim: A, B/);
+  await page.fill('#teste-valor', 'R123456B');
+  assert.match(await page.textContent('#teste-resultado'), /Aceito/);
+  await page.fill('#mensagem', 'Pedido: R + 6 números, com A ou B no fim.');
+  await page.fill('#teste-valor', 'R123456C');
+  assert.strictEqual(await page.textContent('#teste-resultado'), '✕ Bloqueado: Pedido: R + 6 números, com A ou B no fim.');
+  await page.fill('#mensagem', '');
+  await page.fill('[data-opcao="minDigitos"]', '');
+  await page.fill('[data-opcao="sufixos"]', '');
   // Grupos e funções: vale para todos, exceto Supervisão e Líder de equipe; olhando o grupo do ticket.
   await page.click('label:has(input[name=gruposModo][value=exceto])');
   await page.click('label:has(input[name=grupoBase][value=ticket])');
@@ -363,14 +378,26 @@ async function abrir(browser, antes) {
   assert.deepStrictEqual(await neg.$$eval('#condicoes select[data-c=op][data-k="0"] option', (os) => os.map((o) => o.value)),
     ['vazio', 'agente', 'proprio', 'cliente', 'preenchido']);
   await neg.selectOption('#condicoes select[data-c=op][data-k="0"]', 'agente');
+  // OU: vazio ou agente, com a mesma mensagem.
+  await neg.click('label:has(input[name=juncao][value=ou])');
+  await neg.click('[data-acao="add-condicao"]');
+  await neg.selectOption('#condicoes select[data-c=campo][data-k="1"]', 'solicitante');
+  await neg.selectOption('#condicoes select[data-c=op][data-k="1"]', 'vazio');
+  assert.strictEqual(await neg.textContent('#condicoes .condicao[data-k="1"] .cond-e'), 'ou');
+  assert.match(await neg.textContent('#dica-juncao'), /pelo menos uma/);
   await neg.fill('#mensagem', 'O solicitante não pode ser um agente.');
   if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-solicitante-negocio.png'), fullPage: true });
   await neg.click('#btn-salvar-regra');
   await neg.waitForSelector('#editor', { state: 'hidden' });
   salvoNeg = await lerSalvo(neg);
-  assert.deepStrictEqual(salvoNeg[3].condicoes, [{ campo: 'solicitante', op: 'agente' }]);
+  assert.deepStrictEqual(salvoNeg[3].condicoes, [{ campo: 'solicitante', op: 'agente' }, { campo: 'solicitante', op: 'vazio' }]);
+  assert.strictEqual(salvoNeg[3].juncao, 'ou');
   assert.deepStrictEqual(salvoNeg[3].campos, []);
-  assert.match(await neg.textContent('.regra:nth-child(4)'), /Solicitante é um agente ou admin/);
+  assert.match(await neg.textContent('.regra:nth-child(4)'), /Solicitante é um agente ou admin ou Solicitante está vazio/);
+  // Ao editar, a escolha OU volta marcada.
+  await neg.click('.regra:nth-child(4) [data-acao="editar"]');
+  assert.ok(await neg.isChecked('input[name=juncao][value=ou]'));
+  await neg.keyboard.press('Escape');
   await neg.close();
 
   // ---- Endereço pelo CEP: campos encontrados pelo nome, opções do Estado ligadas às UFs e consulta de teste.

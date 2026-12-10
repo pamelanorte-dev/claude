@@ -433,3 +433,23 @@ test('solicitante: condição de regra de negócio e mensagem do vazio', () => {
   assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', condicoes: [{ campo: 123, op: 'agente' }], mensagem: 'x' }])), /operador/);
   assert.throws(() => V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', condicoes: [{ campo: 'solicitante', op: 'igual', valores: ['a'] }], mensagem: 'x' }])), /operador/);
 });
+
+test('regra de negócio: E e OU', () => {
+  const V = require('../assets/validators.js');
+  const conds = [{ campo: '1', op: 'vazio' }, { campo: '2', op: 'vazio' }];
+  const vals = { 1: '', 2: 'x' };
+  assert.ok(!V.condicoesAtendidas({ condicoes: conds }, vals, 'web', {}));
+  assert.ok(V.condicoesAtendidas({ condicoes: conds, juncao: 'ou' }, vals, 'web', {}));
+  assert.ok(!V.condicoesAtendidas({ condicoes: conds, juncao: 'ou' }, { 1: 'a', 2: 'b' }, 'web', {}));
+  const lida = V.lerRegras(JSON.stringify([{ tipo: 'bloqueio', juncao: 'ou', condicoes: conds, mensagem: 'm' }]))[0];
+  assert.strictEqual(lida.juncao, 'ou');
+});
+
+test('exemplo da regra segue a configuração', () => {
+  const V = require('../assets/validators.js');
+  assert.deepStrictEqual(V.exemploDaRegra({ tipo: 'pedido', prefixos: ['R'], sufixos: ['A'], minDigitos: 6 }), ['R123456', 'R123456A', '123456']);
+  assert.deepStrictEqual(V.exemploDaRegra({ tipo: 'pedido', prefixos: [] }), ['12345678']);
+  assert.deepStrictEqual(V.exemploDaRegra({ tipo: 'numero', minDigitos: 3 }), ['123']);
+  assert.deepStrictEqual(V.exemploDaRegra({ tipo: 'moeda', maximo: 100 }), ['100,00']);
+  assert.deepStrictEqual(V.exemploDaRegra({ tipo: 'cep' }), ['01310-100']);
+});
