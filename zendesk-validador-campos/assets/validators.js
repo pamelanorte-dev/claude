@@ -659,12 +659,15 @@
     var v = valor === null || valor === undefined ? '' : String(valor);
     if (regra.permitirValores && regra.permitirValores.indexOf(v.trim()) >= 0) return ok(v);
     if (!v.trim()) {
-      return regra.obrigatorio ? erro('Campo obrigatório.') : ok(v);
+      return regra.obrigatorio || regra.soVazio ? erro(regra.soVazio && regra.mensagem ? regra.mensagem : 'Campo obrigatório.') : ok(v);
     }
     if (regra.bloquearEnchimento !== false && ehEnchimento(v)) {
       return erro('"' + v.trim() + '" não é aceito. ' +
         (regra.obrigatorio ? 'Preencha com a informação correta.' : 'Se não tiver a informação, deixe o campo vazio.'));
     }
+    // "Só bloquear quando estiver vazio": preenchido passa como está, sem conferir o formato
+    // ("-", "n/a"… contam como vazio, se "Bloquear '-'…" estiver ligado).
+    if (regra.soVazio) return ok(v);
     var fn = tipos[regra.tipo];
     if (!fn) return erro('Tipo de validação desconhecido: ' + regra.tipo);
     var r = fn(v, regra);

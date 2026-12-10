@@ -453,3 +453,11 @@ test('exemplo da regra segue a configuração', () => {
   assert.deepStrictEqual(V.exemploDaRegra({ tipo: 'moeda', maximo: 100 }), ['100,00']);
   assert.deepStrictEqual(V.exemploDaRegra({ tipo: 'cep' }), ['01310-100']);
 });
+
+test('só bloquear quando estiver vazio', () => {
+  const r = { tipo: 'pedido', prefixos: ['R'], soVazio: true, mensagem: 'Preencha o pedido.' };
+  assert.deepStrictEqual(validar('', r), { ok: false, erro: 'Preencha o pedido.' });
+  assert.deepStrictEqual(validar('Zvfggfb', r), { ok: true, valor: 'Zvfggfb' });
+  assert.ok(!validar('-', r).ok, '"-" conta como vazio');
+  assert.strictEqual(validar('', { tipo: 'pedido', obrigatorio: true, mensagem: 'Sem letras.' }).erro, 'Campo obrigatório.');
+});

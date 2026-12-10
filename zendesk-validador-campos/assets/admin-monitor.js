@@ -738,7 +738,7 @@
     var ROTULOS = {
       campos: 'Campos', tipo: 'Tipo', ativo: 'Ativa', formularios: 'Formulários', grupos: 'Grupos',
       gruposModo: 'Grupos (só para / exceto)', grupoBase: 'Grupo considerado', funcoes: 'Funções',
-      funcoesModo: 'Funções (só para / exceto)', status: 'Status', mensagem: 'Mensagem', obrigatorio: 'Obrigatório',
+      funcoesModo: 'Funções (só para / exceto)', status: 'Status', mensagem: 'Mensagem', obrigatorio: 'Obrigatório', soVazio: 'Só bloquear quando vazio',
       formatar: 'Padronizar ao salvar', bloquearEnchimento: 'Recusar "-", "n/a" e parecidos', condicoes: 'Condições', juncao: 'Juntar condições com',
       nomeRegra: 'Nome da regra', somenteProprioAgente: 'Só quando é o próprio agente', aceitarSemSolicitante: 'Aceitar ticket sem solicitante', permitirValores: 'Valores sempre aceitos',
       mascara: 'Gravar com máscara', permitirNegativo: 'Aceitar negativos', minimo: 'Valor mínimo', maximo: 'Valor máximo',

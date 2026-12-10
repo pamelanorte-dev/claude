@@ -346,7 +346,8 @@
       if (termo && textoBusca.toLowerCase().indexOf(termo) < 0) return '';
       var faltando = r.campos.filter(function (id) { return id !== V.CAMPO_SOLICITANTE && !estado.camposPorId[String(id)]; });
       var extras = [];
-      if (r.obrigatorio) extras.push('obrigatório');
+      if (r.soVazio) extras.push('só bloqueia vazio');
+      else if (r.obrigatorio) extras.push('obrigatório');
       if (r.mascara) extras.push('com máscara');
       if (r.prefixos && r.prefixos.length) extras.push('aceita ' + r.prefixos.join('/') + ' no início');
       if (r.sufixos && r.sufixos.length) extras.push('aceita ' + r.sufixos.join('/') + ' no final');
@@ -727,6 +728,7 @@
     $('bloco-tipo').hidden = negocio;
     $('interruptores-campo').hidden = sol || negocio;
     $('bloquearEnchimento').closest('label').hidden = banco;
+    $('soVazio').closest('label').hidden = banco || endereco;
     $('rotulo-formatar').textContent = banco
       ? 'Padronizar como o site ao salvar: só números, dígito colado no fim e zeros à esquerda (ex.: Itaú conta 4560 → 004560)'
       : 'Padronizar o valor ao salvar (ex.: tirar pontos e traços)';
@@ -1134,6 +1136,7 @@
     renderGrupos((regra.grupos || []).map(String));
     renderFuncoes((regra.funcoes || []).map(String));
     $('obrigatorio').checked = !!regra.obrigatorio;
+    $('soVazio').checked = !!regra.soVazio;
     $('bloquearEnchimento').checked = regra.bloquearEnchimento !== false;
     $('formatar').checked = regra.formatar !== false;
     $('mensagem').value = regra.mensagem || '';
@@ -1160,11 +1163,14 @@
     render();
   }
 
+  function soVazioLigado() { return $('soVazio').checked && !$('soVazio').closest('label').hidden; }
+
   function regraDoFormulario() {
     var r = {
       campos: selecionados('lista-campos').map(Number),
       tipo: $('tipo').value,
-      obrigatorio: $('obrigatorio').checked || undefined,
+      obrigatorio: $('obrigatorio').checked || soVazioLigado() || undefined,
+      soVazio: soVazioLigado() || undefined,
       formatar: $('formatar').checked,
       bloquearEnchimento: $('bloquearEnchimento').checked ? undefined : false,
       formularios: selecionados('lista-forms').map(Number),
@@ -1205,6 +1211,7 @@
       r.camposNumericos = [];
       r.formatar = false;
       r.obrigatorio = undefined;
+      r.soVazio = undefined;
       r.bloquearEnchimento = undefined;
       if (estado.editando >= 0 && estado.regras[estado.editando].ativo === false) r.ativo = false;
       return r;
@@ -1245,6 +1252,7 @@
       r.camposNumericos = [];
       r.formatar = false;
       r.obrigatorio = undefined;
+      r.soVazio = undefined;
       r.bloquearEnchimento = undefined;
     }
     var semMascara = r.campos.length > 0 && r.camposNumericos.length === r.campos.length;

@@ -319,7 +319,8 @@
           var v = estado.campos[id] ? estado.campos[id].valor : '';
           return !(id in valoresIniciais) || valoresIniciais[id] !== v;
         });
-        lista.push({ regra: r, valor: valor, resultado: resBanco, bloqueia: !resBanco.ok && (mexeu || !opcoes.somenteAlterados) });
+        // Obrigatório com os três vazios bloqueia sempre (vazio não é "valor antigo").
+        lista.push({ regra: r, valor: valor, resultado: resBanco, bloqueia: !resBanco.ok && (mexeu || !opcoes.somenteAlterados || (r.obrigatorio && !algum)) });
         return;
       }
       var res = V.validar(valor, r);
@@ -333,7 +334,8 @@
         alterado: alterado,
         resultado: res,
         // Valor antigo inválido (ex.: vindo de integração) só bloqueia se o agente mexer nele.
-        bloqueia: !res.ok && (alterado || !opcoes.somenteAlterados)
+        // Campo obrigatório vazio bloqueia sempre: vazio não é "valor antigo fora do padrão".
+        bloqueia: !res.ok && (alterado || !opcoes.somenteAlterados || ((r.obrigatorio || r.soVazio) && !valor.trim()))
       });
     });
     return lista;
