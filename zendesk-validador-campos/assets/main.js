@@ -110,7 +110,9 @@
       if (st === 404 || st === 422) return { status: 'inexistente' };
       console.warn('[Validador de Campos] consulta de CEP falhou', e);
       delete cacheCep[cep]; // tenta de novo na próxima mudança
-      return { status: 'falha' };
+      var detalhe = st === 401 || st === 403 ? 'erro ' + st + ': confira a chave da API nas configurações do app e o cabeçalho na regra'
+        : st ? 'erro ' + st : 'a API não respondeu';
+      return { status: 'falha', detalhe: detalhe };
     }).then(function (r) { statusCep[cep] = r.status; return r; });
     cacheCep[cep] = promessa;
     return promessa;
@@ -145,22 +147,37 @@
     });
   }
 
+  // Situação da última consulta de CEP, mostrada no rodapé da barra lateral (a falha não trava o agente,
+  // mas precisa ficar visível para quem estiver testando).
+  var situacaoEndereco = null;
+  function marcarEndereco(cep, texto, erro) {
+    situacaoEndereco = { texto: 'Endereço pelo CEP ' + cep + ': ' + texto, erro: !!erro };
+    atualizarRodapeLog();
+  }
+
   function processarEndereco(item, avisar) {
     var r = item.regra;
     if (!item.resultado.ok || !item.valor.trim()) return Promise.resolve(null);
     var cep = soDigitos(item.valor);
     if (cep.length !== 8) return Promise.resolve(null);
     return consultarCep(r, cep).then(function (res) {
+      if (res.status === 'falha') { marcarEndereco(cep, 'não preenchido (' + res.detalhe + ').', true); return res; }
+      if (res.status === 'inexistente') { marcarEndereco(cep, 'a API não encontrou este CEP.', true); return res; }
       var chave = r.regraId + '|' + r.campo;
-      if (res.status !== 'ok' || preenchidoPara[chave] === cep) return res;
+      // Mesmo CEP já preenchido: só completa campos que ficaram vazios (ex.: limpos por outro app).
+      // CEP novo digitado pelo agente: troca o endereço (a não ser que a regra peça só para preencher vazios).
+      var trocar = preenchidoPara[chave] !== cep && (r.sobrescrever || (item.alterado && !r.soPreencherVazios));
       preenchidoPara[chave] = cep;
-      // CEP alterado pelo agente: troca o endereço (a não ser que a regra peça só para preencher vazios).
-      var trocar = r.sobrescrever || (item.alterado && !r.soPreencherVazios);
       return preencherEndereco(r, res.endereco, trocar).then(function (nomes) {
         if (avisar && nomes.length) client.invoke('notify', 'Endereço preenchido pelo CEP: ' + nomes.join(', ') + '.', 'notice');
+        marcarEndereco(cep, nomes.length ? 'preenchido (' + nomes.join(', ') + ').' : 'encontrado; os campos já estavam preenchidos.');
         return res;
       });
-    }).catch(function (e) { console.warn('[Validador de Campos] não foi possível preencher o endereço', e); return null; });
+    }).catch(function (e) {
+      console.warn('[Validador de Campos] não foi possível preencher o endereço', e);
+      marcarEndereco(cep, 'não foi possível gravar nos campos de endereço.', true);
+      return null;
+    });
   }
 
   // No salvamento: consulta os CEPs ainda não consultados (até 6 s), para preencher e barrar CEP inexistente.
@@ -345,6 +362,11 @@
 
   // Rodapé da barra lateral: mostra se o registro de bloqueios está ligado e se a última gravação falhou.
   function rodapeLog() {
+    var end = situacaoEndereco
+      ? '<p class="log-status' + (situacaoEndereco.erro ? ' erro' : '') + '">' + escapar(situacaoEndereco.texto) + '</p>' : '';
+    return '<div class="rodape-app">' + end + rodapeRegistro() + '</div>';
+  }
+  function rodapeRegistro() {
     if (!log.ativo) return '';
     if (log.status === 'erro') {
       return '<p class="log-status erro">Registro de bloqueios: não foi possível gravar (' + escapar(log.erro) + '). ' +
@@ -353,7 +375,7 @@
     return '<p class="log-status">● Registro de bloqueios ligado' + (log.status === 'ok' ? ' · último bloqueio gravado' : '') + '</p>';
   }
   function atualizarRodapeLog() {
-    var el = document.querySelector('.log-status');
+    var el = document.querySelector('.rodape-app');
     if (el) el.outerHTML = rodapeLog();
     else document.getElementById('app').insertAdjacentHTML('beforeend', rodapeLog());
     resize();
@@ -654,7 +676,10 @@
     client.on('ticket.save', aoSalvar);
     client.on('ticket.submit.done', function () { guardarValoresIniciais().then(atualizar); });
 
-    return carregarContexto().then(guardarValoresIniciais).then(atualizar);
+    return carregarContexto().then(guardarValoresIniciais).then(atualizar).then(function (lista) {
+      // Ticket aberto com CEP já preenchido e endereço vazio: completa os campos vazios (não troca nada preenchido).
+      (lista || []).filter(function (i) { return ehEndereco(i.regra); }).forEach(function (i) { processarEndereco(i, false); });
+    });
   }).catch(function (e) {
     console.error('[Validador de Campos] erro ao iniciar', e);
     erroConfig = 'Erro ao iniciar o app: ' + (e && e.message ? e.message : e);

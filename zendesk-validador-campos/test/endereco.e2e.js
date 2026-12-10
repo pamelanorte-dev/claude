@@ -135,7 +135,13 @@ const regras = [{
   assert.deepStrictEqual(chamada.headers, { apikey: '{{setting.chave_api_endereco}}' });
   assert.ok((await page.evaluate(() => window.__notificacoes)).some((n) => /Endereço preenchido pelo CEP: Rua, Bairro, Cidade, Estado/.test(n)));
   assert.strictEqual((await page.evaluate(() => window.__apiCep)).length, 1, 'não consulta de novo o mesmo CEP');
+  assert.match(await page.textContent('.rodape-app'), /Endereço pelo CEP 59124480: preenchido \(Rua, Bairro, Cidade, Estado\)/);
   assert.ok((await salvar()).ok);
+  // 1b) Outro app limpou a rua (ex.: campo escondido e mostrado de novo): com o mesmo CEP, a rua volta.
+  await page.evaluate((id) => { window.__campos[id] = ''; }, RUA);
+  await mudar(CEP, '59124480');
+  await page.waitForTimeout(1800);
+  assert.strictEqual((await campos())[RUA], 'Rua Umuarama', 'campo vazio é completado de novo');
 
   // 2) Agente troca o CEP: o endereço é trocado também.
   await mudar(CEP, '01310-100');
@@ -164,6 +170,7 @@ const regras = [{
   await page.waitForTimeout(1800);
   r = await salvar();
   assert.ok(r.ok, 'falha da API não bloqueia: ' + r.msg);
+  assert.match(await page.textContent('.rodape-app'), /Endereço pelo CEP 88888888: não preenchido \(erro 503\)/);
 
   // 5) Formato errado continua bloqueando como a regra de CEP.
   await mudar(CEP, '8OO1O-000');
@@ -229,6 +236,24 @@ const regras = [{
   assert.strictEqual(c3[CIDADE], 'Natal');
   assert.strictEqual(c3[RUA2], 'Avenida Paulista');
   assert.strictEqual(c3[CIDADE2], 'São Paulo');
+
+  // 9) Ticket aberto com CEP já preenchido e endereço vazio: completa ao abrir; o que está preenchido não muda.
+  const p4 = await browser.newPage({ viewport: { width: 340, height: 560 } });
+  await p4.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  await p4.addInitScript(mock);
+  await p4.addInitScript(({ regras, NATAL, ids }) => {
+    window.__settings = { regras: JSON.stringify(regras), somente_alterados: true, avisar_ao_digitar: true };
+    window.__respostasCep = { '59124480': NATAL };
+    ids.forEach((id) => { window.__visiveis[id] = true; });
+    window.__campos[ids[0]] = '59124480';
+    window.__campos[ids[2]] = 'Bairro digitado';
+  }, { regras, NATAL, ids: [CEP, RUA, BAIRRO, CIDADE, UF] });
+  await p4.goto('file://' + path.join(assets, 'iframe.html'));
+  await p4.waitForSelector('.resumo, .vazio');
+  await p4.waitForTimeout(800);
+  const c4 = await p4.evaluate(() => window.__campos);
+  assert.strictEqual(c4[RUA], 'Rua Umuarama', 'rua vazia completada ao abrir');
+  assert.strictEqual(c4[BAIRRO], 'Bairro digitado', 'campo preenchido não é trocado ao abrir');
 
   assert.deepStrictEqual(erros, []);
   await browser.close();
