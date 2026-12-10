@@ -55,8 +55,8 @@ Tipo de regra **Endereço pelo CEP**: quando o agente digita um CEP válido, o a
 
 | Aba | O que mostra |
 |---|---|
-| **Painel** | Bloqueios no período (7, 30 ou 90 dias), tickets e agentes afetados, erros do próprio app, gráfico por dia, **bloqueios por regra** (inclusive regras sem nenhum bloqueio e regras já excluídas), campos que mais bloqueiam, agentes com mais bloqueios e os formatos mais digitados errado |
-| **Agentes** | Ranking de quem mais toma bloqueios (para feedback), com os **10 erros mais recentes** de cada agente, filtros por **grupo do agente**, agente e **datas**, e **Exportar CSV** |
+| **Painel** | Erros no período (7, 30 ou 90 dias), tickets afetados, agentes com erros, erros do próprio app, gráfico de erros por dia, **erros por regra** (inclusive regras sem nenhum erro e regras já excluídas), campos que geram mais erros, agentes com mais erros e os formatos mais digitados errado |
+| **Agentes** | Ranking dos agentes com mais erros (para feedback), com os **10 erros mais recentes** de cada agente, filtros por **grupo do agente**, agente e **datas**, e **Exportar CSV** |
 | **Log** | Todos os bloqueios, do mais recente para o mais antigo, com filtros por regra, grupo, agente, datas e busca por ticket/campo/erro, link para abrir o ticket e **Exportar CSV** |
 | **Inconsistências** | Verificação na hora: campo **excluído**, desativado, que mudou de tipo ou que não está em nenhum formulário; formulário, grupo ou função que não existe mais; regra que nunca é aplicada; mínimo maior que máximo; regras repetidas ou com validações diferentes no mesmo campo. A aba mostra um contador e cada regra com problema ganha um selo |
 | **Auditoria** | Quem **criou, atualizou, ativou, desativou ou excluiu** cada regra, quando e **o que mudou** (ex.: `Mensagem: (vazio) → …`, `Campos: + CEP; − Rua`), alterações das configurações gerais e do registro, e a coluna **Atenção** com o que a aba Inconsistências apontava na regra logo depois da alteração. Filtros por ação, pessoa e "só com atenção", busca e **Exportar CSV**. Fica no mesmo objeto do log (evento `auditoria`) e só grava com o registro ativado |

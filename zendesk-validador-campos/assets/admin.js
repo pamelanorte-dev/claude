@@ -475,9 +475,9 @@
     if (acao === 'nova') abrirEditor(-1);
     else if (acao === 'editar') abrirEditor(i);
     else if (acao === 'duplicar') abrirEditor(-1, Object.assign({}, estado.regras[i], { id: undefined, campos: [], nomes: {} }));
-    else if (acao === 'excluir') excluir(i);
+    else if (acao === 'excluir') excluir(i, alvo);
     else if (acao === 'fechar') fecharEditor();
-    else if (acao === 'importar') importar();
+    else if (acao === 'importar') importar(alvo);
     else if (acao === 'testar-api-cep') testarApiCep();
     else if (acao === 'add-endereco') {
       lerGruposEndereco();
@@ -519,11 +519,30 @@
       .catch(function (e) { toast('Erro ao salvar: ' + mensagemErroApi(e), true); render(); });
   });
 
-  function excluir(i) {
+  // O Zendesk bloqueia a janela de confirmação do navegador (window.confirm) dentro do app:
+  // a confirmação é feita no próprio botão (1º clique arma, 2º clique confirma).
+  function confirmarNoBotao(botao, texto, aviso) {
+    if (botao && botao.getAttribute('data-armado') === '1') return true;
+    if (!botao) return true;
+    var original = botao.textContent;
+    botao.setAttribute('data-armado', '1');
+    botao.classList.add('armado');
+    botao.textContent = texto;
+    if (aviso) toast(aviso);
+    setTimeout(function () {
+      if (!document.body.contains(botao)) return;
+      botao.removeAttribute('data-armado');
+      botao.classList.remove('armado');
+      botao.textContent = original;
+    }, 6000);
+    return false;
+  }
+
+  function excluir(i, botao) {
     var r = estado.regras[i];
-    var nomes = r.campos.map(function (id) { return nomeDoCampo(r, id); });
-    var alvo = nomes.length > 1 ? nomes.length + ' campos (' + nomes.join(', ') + ')' : 'o campo "' + nomes[0] + '"';
-    if (!window.confirm('Excluir a regra de ' + alvo + '?\n\nIsso só remove a validação. O campo e os valores dos tickets não são alterados.')) return;
+    if (!r) return;
+    if (!confirmarNoBotao(botao, 'Confirmar exclusão',
+      'Clique em "Confirmar exclusão" para excluir a regra. Só a validação é removida: campos e tickets não mudam.')) return;
     var novas = estado.regras.slice();
     novas.splice(i, 1);
     salvarNoZendesk(novas)
@@ -531,7 +550,7 @@
       .catch(function (e) { toast('Erro ao excluir: ' + mensagemErroApi(e), true); });
   }
 
-  function importar() {
+  function importar(botao) {
     var regras;
     try {
       regras = V.lerRegras($('json-regras').value, { incluirInativas: true, agrupadas: true });
@@ -539,7 +558,8 @@
     } catch (e) {
       return toast(e.message, true);
     }
-    if (!window.confirm('Substituir as ' + estado.regras.length + ' regra(s) atuais por ' + regras.length + ' regra(s) do JSON?')) return;
+    if (!confirmarNoBotao(botao, 'Confirmar: substituir ' + estado.regras.length + ' regra(s) por ' + regras.length,
+      'As regras atuais serão substituídas pelas do JSON. Clique de novo para confirmar.')) return;
     salvarNoZendesk(regras, null, 'importar')
       .then(function () { toast(regras.length + ' regra(s) importada(s).'); })
       .catch(function (e) { toast('Erro ao importar: ' + mensagemErroApi(e), true); });

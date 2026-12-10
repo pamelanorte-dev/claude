@@ -104,7 +104,7 @@ window.ZAFClient = { init: function () { return {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2, acceptDownloads: true });
   await page.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
   await page.addInitScript(mock);
-  page.on('dialog', (d) => d.accept());
+  page.on('dialog', (d) => { d.dismiss(); throw new Error('O app abriu uma janela do navegador (' + d.type() + '), que o Zendesk bloqueia.'); });
   const errosPagina = [];
   page.on('pageerror', (e) => errosPagina.push(e));
   await page.goto('file://' + path.join(assets, 'admin.html'));
@@ -153,7 +153,7 @@ window.ZAFClient = { init: function () { return {
   assert.match(linhasRegra[0], /CEP de entrega.*12/);
   assert.match(linhasRegra[1], /Pedido Filho.*3/);
   assert.ok(linhasRegra.some((t) => /Regra excluída.*CPF antigo/.test(t)));
-  assert.match(painel, /2 regra\(s\) ativa\(s\) sem bloqueio/);
+  assert.match(painel, /2 regra\(s\) ativa\(s\) sem erro/);
   assert.match(painel, /9AA9A-999/);
   await shot('monitor-painel.png');
   // Período maior inclui o registro antigo.
@@ -175,7 +175,7 @@ window.ZAFClient = { init: function () { return {
   assert.deepStrictEqual(await page.$$eval('.linha-agente b', (b) => b.map((x) => x.textContent)), ['Carla Souza']);
   const [csvAgentes] = await Promise.all([page.waitForEvent('download'), page.click('[data-acao="exportar-agentes"]')]);
   const textoAgentes = fs.readFileSync(await csvAgentes.path(), 'utf8');
-  assert.match(textoAgentes, /^﻿posicao;agente;grupos;bloqueios/);
+  assert.match(textoAgentes, /^﻿posicao;agente;grupos;erros/);
   assert.match(textoAgentes, /1;Carla Souza;Financeiro;4;4;/);
   await page.click('[data-acao="limpar-filtros"]');
 
@@ -228,6 +228,7 @@ window.ZAFClient = { init: function () { return {
   await page.click('#btn-salvar-regra');
   await page.waitForSelector('text=Regra salva');
   await page.click('.regra:nth-child(3) [data-acao="excluir"]');         // exclui a regra com campo excluído
+  await page.click('.regra:nth-child(3) [data-acao="excluir"]');         // 2º clique confirma
   await page.waitForSelector('text=Regra excluída.');
   await page.click('#abas [data-aba="auditoria"]');
   await page.waitForSelector('.tabela.auditoria');

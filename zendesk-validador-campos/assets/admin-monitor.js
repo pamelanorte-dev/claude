@@ -321,10 +321,10 @@
         var barra = d.n ? '<path class="barra" d="M' + x + ',' + base + 'V' + (base - h + r) + 'q0,-' + r + ' ' + r + ',-' + r +
           'H' + (x + w - r) + 'q' + r + ',0 ' + r + ',' + r + 'V' + base + 'Z"/>' : '';
         var rot = i % passo === 0 ? '<text x="' + (x + w / 2) + '" y="' + (A - 6) + '" class="eixo" text-anchor="middle">' + dataCurta(d.ts) + '</text>' : '';
-        return '<g class="dia" data-dica="' + esc(new Date(d.ts * 1000).toLocaleDateString('pt-BR') + ': ' + num(d.n) + (d.n === 1 ? ' bloqueio' : ' bloqueios')) + '">' +
+        return '<g class="dia" data-dica="' + esc(new Date(d.ts * 1000).toLocaleDateString('pt-BR') + ': ' + num(d.n) + (d.n === 1 ? ' erro' : ' erros')) + '">' +
           '<rect x="' + (esq + i * larg) + '" y="0" width="' + larg + '" height="' + base + '" class="alvo"/>' + barra + rot + '</g>';
       }).join('');
-      return '<div class="grafico"><svg viewBox="0 0 ' + L + ' ' + A + '" role="img" aria-label="Bloqueios por dia">' + grade +
+      return '<div class="grafico"><svg viewBox="0 0 ' + L + ' ' + A + '" role="img" aria-label="Erros por dia">' + grade +
         '<line x1="' + esq + '" x2="' + L + '" y1="' + base + '" y2="' + base + '" class="base"/>' + barras + '</svg>' +
         '<div class="dica-grafico" hidden></div></div>';
     }
@@ -343,7 +343,7 @@
     function cartaoAtivar() {
       return '<div class="cartao vazio ativar"><div class="icone-grande">' + ctx.icone('status', 28) + '</div>' +
         '<h3>Registro de bloqueios desligado</h3>' +
-        '<p>Ative para ver quantas vezes cada regra bloqueia, em quais campos, com quais agentes e o histórico completo.</p>' +
+        '<p>Ative para ver quantos erros cada regra encontra, em quais campos, com quais agentes e o histórico completo.</p>' +
         '<ul class="lista-info">' +
           '<li>Cria no Zendesk o objeto personalizado <b>Log do Validador</b> (só ele; nada existente é alterado).</li>' +
           '<li>Grava um registro por campo bloqueado: data, ticket, agente, regra, campo, erro e o <b>formato</b> digitado ' +
@@ -427,19 +427,19 @@
         (mon.erro ? '<div class="faixa erro-faixa">Não foi possível ler os registros: ' + esc(mon.erro) + '</div>' : '') +
         (mon.truncado ? '<div class="faixa aviso-faixa">Mostrando os ' + num(LIMITE_REGISTROS) + ' registros mais recentes. Escolha um período menor para ver tudo.</div>' : '') +
         '<div class="resumo quatro">' +
-          '<div class="cartao info"><div class="valor">' + num(bloqueios.length) + '</div><div class="legenda">bloqueios de campo</div></div>' +
+          '<div class="cartao info"><div class="valor">' + num(bloqueios.length) + '</div><div class="legenda">erros registrados</div></div>' +
           '<div class="cartao info"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.ticket; })) + '</div><div class="legenda">tickets afetados</div></div>' +
-          '<div class="cartao info"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.agente || x.agenteNome; })) + '</div><div class="legenda">agentes bloqueados</div></div>' +
+          '<div class="cartao info"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.agente || x.agenteNome; })) + '</div><div class="legenda">agentes com erros</div></div>' +
           '<div class="cartao ' + (errosApp.length ? 'alerta' : 'neutro') + '"><div class="valor">' + num(errosApp.length) + '</div><div class="legenda">erros do app</div></div>' +
         '</div>' +
-        '<section class="cartao secao"><h3>Bloqueios por dia</h3>' + graficoDiario(bloqueios) + '</section>' +
-        '<section class="cartao secao"><div class="titulo-secao"><h3>Bloqueios por regra</h3>' +
-          (semBloqueio ? '<span class="dica">' + semBloqueio + ' regra(s) ativa(s) sem bloqueio no período</span>' : '') + '</div>' +
-          '<div class="rolagem"><table class="tabela por-regra"><thead><tr><th>Regra</th><th class="num">Bloqueios</th><th></th><th class="num">Tickets</th><th>Último</th><th></th></tr></thead>' +
+        '<section class="cartao secao"><h3>Erros por dia</h3>' + graficoDiario(bloqueios) + '</section>' +
+        '<section class="cartao secao"><div class="titulo-secao"><h3>Erros por regra</h3>' +
+          (semBloqueio ? '<span class="dica">' + semBloqueio + ' regra(s) ativa(s) sem erro no período</span>' : '') + '</div>' +
+          '<div class="rolagem"><table class="tabela por-regra"><thead><tr><th>Regra</th><th class="num">Erros</th><th></th><th class="num">Tickets</th><th>Último</th><th></th></tr></thead>' +
           '<tbody>' + (linhasHtml || '<tr><td colspan="6" class="dica">Nenhuma regra.</td></tr>') + '</tbody></table></div></section>' +
         '<div class="grade-top">' +
-          tabelaTop('Campos que mais bloqueiam', porCampo, function (x) { return esc(x.exemplo.campoNome || x.chave); }, 'Nenhum bloqueio no período.') +
-          tabelaTop('Agentes com mais bloqueios', porAgente, function (x) { return esc(x.exemplo.agenteNome); }, 'Nenhum bloqueio no período.') +
+          tabelaTop('Campos que geram mais erros', porCampo, function (x) { return esc(x.exemplo.campoNome || x.chave); }, 'Nenhum erro no período.') +
+          tabelaTop('Agentes com mais erros', porAgente, function (x) { return esc(x.exemplo.agenteNome); }, 'Nenhum erro no período.') +
           tabelaTop('O que mais digitam errado', porFormato, function (x) {
             return esc(x.exemplo.campoNome) + ' <code>' + esc(x.exemplo.formato) + '</code>';
           }, 'Sem formatos registrados.') +
@@ -678,15 +678,15 @@
       el.innerHTML = topoAba(cfg, true, 'exportar-agentes') +
         (mon.erro ? '<div class="faixa erro-faixa">Não foi possível ler os registros: ' + esc(mon.erro) + '</div>' : '') +
         barraFiltros({ semBusca: true }) +
-        '<p class="dica contagem">' + num(dados.ranking.length) + ' agente(s) com ' + num(dados.total) + ' bloqueio(s) no filtro, de quem mais bloqueou para quem menos bloqueou.</p>' +
-        '<div class="cartao rolagem"><table class="tabela agentes"><thead><tr><th class="num">#</th><th>Agente</th><th class="num">Bloqueios</th><th></th><th class="num">Tickets</th><th>Campo mais frequente</th><th>Último erro</th></tr></thead>' +
-        '<tbody>' + (linhas || '<tr><td colspan="7" class="dica vazio-tabela">Nenhum bloqueio encontrado.</td></tr>') + '</tbody></table></div>';
+        '<p class="dica contagem">' + num(dados.ranking.length) + ' agente(s) com ' + num(dados.total) + ' erro(s) no filtro, de quem tem mais erros para quem tem menos.</p>' +
+        '<div class="cartao rolagem"><table class="tabela agentes"><thead><tr><th class="num">#</th><th>Agente</th><th class="num">Erros</th><th></th><th class="num">Tickets</th><th>Campo mais frequente</th><th>Último erro</th></tr></thead>' +
+        '<tbody>' + (linhas || '<tr><td colspan="7" class="dica vazio-tabela">Nenhum erro encontrado.</td></tr>') + '</tbody></table></div>';
       ligarFiltros();
     }
 
     function exportarAgentes() {
       var dados = rankingAgentes();
-      var linhas = [['posicao', 'agente', 'grupos', 'bloqueios', 'tickets', 'campo_mais_frequente', 'ultimo_erro']];
+      var linhas = [['posicao', 'agente', 'grupos', 'erros', 'tickets', 'campo_mais_frequente', 'ultimo_erro']];
       dados.ranking.forEach(function (a, k) {
         linhas.push([k + 1, a.nome, a.grupos.join(', '), a.n, a.nTickets, a.campoTop, new Date(a.ultimo * 1000).toLocaleString('pt-BR')]);
       });

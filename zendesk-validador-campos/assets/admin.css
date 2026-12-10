@@ -369,3 +369,5 @@ button.cartao.clicavel:hover { border-color: var(--azul); }
 .grupo-endereco { border: 1px solid var(--borda, #e3e7ec); border-radius: 10px; padding: 12px 14px; margin: 12px 0; }
 .grupo-endereco .grade.tres { margin: 0; }
 .grupo-topo { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.btn.armado { background: var(--vermelho); color: #fff; border-color: transparent; }
+.btn.link.armado { padding: 4px 10px; border-radius: 6px; text-decoration: none; }

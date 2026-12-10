@@ -63,7 +63,7 @@ async function abrir(browser, antes) {
   await page.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
   if (antes) await page.addInitScript(antes);
   await page.addInitScript(mock);
-  page.on('dialog', (d) => d.accept());
+  page.on('dialog', (d) => { d.dismiss(); throw new Error('O app abriu uma janela do navegador (' + d.type() + '), que o Zendesk bloqueia.'); });
   page.on('pageerror', (e) => { throw e; });
   await page.goto('file://' + path.join(assets, 'admin.html'));
   return page;
@@ -235,6 +235,8 @@ async function abrir(browser, antes) {
 
   // Edição simultânea por outra pessoa é detectada.
   await page.evaluate(() => { window.__instalacao.settings.regras = '[]'; });
+  await page.click('.regra:first-child [data-acao="excluir"]');
+  assert.strictEqual(await page.textContent('.regra:first-child [data-acao="excluir"]'), 'Confirmar exclusão');
   await page.click('.regra:first-child [data-acao="excluir"]');
   await page.waitForSelector('.toast.erro');
   assert.match(await page.textContent('.toast'), /Outra pessoa alterou/);
