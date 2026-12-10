@@ -30,7 +30,9 @@
       erro: '',
       truncado: false,
       filtro: { regra: '', agente: '', grupo: '', de: '', ate: '', busca: '' },
-      mostrar: 200
+      mostrar: 200,
+      auditoria: null,
+      filtroAud: { acao: '', quem: '', atencao: false, busca: '' }
     };
 
     // ------------------------------------------------------------ configuração do log
@@ -112,6 +114,7 @@
         return salvarLog({ ativo: true, objeto: OBJETO, desde: new Date().toISOString() });
       }).then(function () {
         ctx.toast('Registro de bloqueios ativado. Os agentes passam a gravar depois de recarregar o Zendesk.');
+        gravarAuditoria([{ acao: 'Registro', nome: 'Registro de bloqueios', detalhes: ['Registro de bloqueios e auditoria ativados'] }]);
         mon.registros = null;
         ctx.render();
       }).catch(function (e) {
@@ -128,6 +131,7 @@
       var cfg = Object.assign(configLog(), { ativo: ativo });
       salvarLog(cfg).then(function () {
         ctx.toast(ativo ? 'Registro retomado.' : 'Registro pausado. Os registros antigos continuam guardados.');
+        gravarAuditoria([{ acao: 'Registro', nome: 'Registro de bloqueios', detalhes: [ativo ? 'Registro de bloqueios retomado' : 'Registro de bloqueios pausado'] }]);
         ctx.render();
       }).catch(function (e) { ctx.toast('Erro ao salvar: ' + ctx.mensagemErroApi(e), true); });
     }
@@ -201,12 +205,16 @@
       }).catch(function () {
         return buscarPaginas(busca(), busca);
       }).then(function (recs) {
-        mon.registros = recs.map(lerCampos).filter(function (r) { return r.ts >= desde && r.evento !== 'teste'; })
+        var todos = recs.map(lerCampos).filter(function (r) { return r.ts >= desde && r.evento !== 'teste'; })
           .sort(function (a, b) { return b.ts - a.ts; });
+        // Auditoria fica separada: não entra no Painel, no Log nem no ranking de Agentes.
+        mon.auditoria = todos.filter(function (r) { return r.evento === 'auditoria'; });
+        mon.registros = todos.filter(function (r) { return r.evento !== 'auditoria'; });
         mon.carregadoPeriodo = mon.periodo;
       }).catch(function (e) {
         mon.erro = ctx.mensagemErroApi(e);
         mon.registros = [];
+        mon.auditoria = [];
       }).then(function () {
         mon.carregando = false;
         ctx.render();
@@ -720,6 +728,220 @@
         }).join('');
     }
 
+
+    // ------------------------------------------------------------ auditoria (quem alterou as regras)
+    //
+    // Usa o mesmo objeto do log, com evento "auditoria". Campos aproveitados:
+    //   campo_nome = nome da regra · formato = ação · erro = o que mudou · agente_* = quem alterou
+    //   agente_grupos = pontos de atenção da regra logo depois da alteração (aba Inconsistências).
+
+    var ROTULOS = {
+      campos: 'Campos', tipo: 'Tipo', ativo: 'Ativa', formularios: 'Formulários', grupos: 'Grupos',
+      gruposModo: 'Grupos (só para / exceto)', grupoBase: 'Grupo considerado', funcoes: 'Funções',
+      funcoesModo: 'Funções (só para / exceto)', status: 'Status', mensagem: 'Mensagem', obrigatorio: 'Obrigatório',
+      formatar: 'Padronizar ao salvar', bloquearEnchimento: 'Recusar "-", "n/a" e parecidos', condicoes: 'Condições',
+      nomeRegra: 'Nome da regra', somenteProprioAgente: 'Só quando é o próprio agente', permitirValores: 'Valores sempre aceitos',
+      mascara: 'Gravar com máscara', permitirNegativo: 'Aceitar negativos', minimo: 'Valor mínimo', maximo: 'Valor máximo',
+      prefixos: 'Letras aceitas no início', minDigitos: 'Mínimo de dígitos', maxDigitos: 'Máximo de dígitos',
+      minCaracteres: 'Mínimo de caracteres', maxCaracteres: 'Máximo de caracteres', regex: 'Expressão regular',
+      maxDigitosAgencia: 'Máximo de números na agência', maxDigitosConta: 'Máximo de números na conta'
+    };
+    var IGNORAR = { id: true, nomes: true };
+    var STATUS = { new: 'Novo', open: 'Aberto', pending: 'Pendente', hold: 'Em espera', solved: 'Resolvido', closed: 'Fechado' };
+
+    function nomeDaRegraAud(r) {
+      if (!r) return '';
+      if (r.nomeRegra) return r.nomeRegra;
+      var desc = ctx.V.descricoes[r.tipo] || { nome: r.tipo };
+      var nomes = ctx.nomesDaRegra(r);
+      return desc.nome + (nomes.length ? ': ' + (nomes.length > 3 ? nomes.slice(0, 3).join(', ') + ' +' + (nomes.length - 3) : nomes.join(', ')) : '');
+    }
+
+    function textoDoValor(chave, v, r) {
+      if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return '(vazio)';
+      if (typeof v === 'boolean') return v ? 'sim' : 'não';
+      if (chave === 'tipo') return (ctx.V.descricoes[v] || { nome: v }).nome;
+      if (!Array.isArray(v)) return typeof v === 'object' ? JSON.stringify(v) : String(v);
+      return v.map(function (x) {
+        if (chave === 'campos') return ctx.nomeDoCampo(r, x);
+        if (chave === 'grupos') return (estado.gruposPorId[String(x)] || {}).name || String(x);
+        if (chave === 'formularios') return (estado.formsTodos[String(x)] || {}).name || String(x);
+        if (chave === 'funcoes') return (estado.funcoesPorId[String(x)] || {}).nome || String(x);
+        if (chave === 'status') return STATUS[x] || x;
+        return typeof x === 'object' ? JSON.stringify(x) : String(x);
+      }).join(', ');
+    }
+
+    function diferencas(a, b) {
+      var chaves = {};
+      Object.keys(a).concat(Object.keys(b)).forEach(function (k) { if (!IGNORAR[k]) chaves[k] = true; });
+      var linhas = [];
+      Object.keys(chaves).forEach(function (k) {
+        if (JSON.stringify(a[k] === undefined ? null : a[k]) === JSON.stringify(b[k] === undefined ? null : b[k])) return;
+        var rot = ROTULOS[k] || k;
+        if (k === 'condicoes') { linhas.push(rot + ': alteradas (' + (a[k] || []).length + ' → ' + (b[k] || []).length + ')'); return; }
+        if (Array.isArray(a[k]) || Array.isArray(b[k])) {
+          var antes = (a[k] || []).map(String), depois = (b[k] || []).map(String);
+          var add = (b[k] || []).filter(function (x) { return antes.indexOf(String(x)) < 0; });
+          var rem = (a[k] || []).filter(function (x) { return depois.indexOf(String(x)) < 0; });
+          var partes = [];
+          if (add.length) partes.push('+ ' + textoDoValor(k, add, b));
+          if (rem.length) partes.push('− ' + textoDoValor(k, rem, a));
+          linhas.push(rot + ': ' + (partes.join('; ') || 'ordem alterada'));
+          return;
+        }
+        linhas.push(rot + ': ' + textoDoValor(k, a[k], a) + ' → ' + textoDoValor(k, b[k], b));
+      });
+      return linhas;
+    }
+
+    function resumoDaRegra(r) {
+      var l = ['Tipo: ' + textoDoValor('tipo', r.tipo, r)];
+      if (r.campos && r.campos.length) l.push('Campos: ' + textoDoValor('campos', r.campos, r));
+      ['formularios', 'grupos', 'funcoes', 'status'].forEach(function (k) { if (r[k] && r[k].length) l.push(ROTULOS[k] + ': ' + textoDoValor(k, r[k], r)); });
+      if (r.condicoes && r.condicoes.length) l.push(r.condicoes.length + ' condição(ões)');
+      if (r.mensagem) l.push('Mensagem: "' + r.mensagem + '"');
+      if (r.ativo === false) l.push('Criada desativada');
+      return l;
+    }
+
+    function usuarioAtual() { return estado.usuario || { id: '', name: '' }; }
+
+    function gravarAuditoria(eventos) {
+      var cfg = configLog();
+      if (!cfg.objeto || !eventos.length) return Promise.resolve();
+      var u = usuarioAtual();
+      var ts = Math.floor(Date.now() / 1000);
+      var url = '/api/v2/custom_objects/' + encodeURIComponent(cfg.objeto) + '/records';
+      return Promise.all(eventos.map(function (e) {
+        var campos = {
+          evento: 'auditoria', ts: ts, regra_id: e.regraId || '', regra_tipo: e.tipo || '',
+          campo_nome: String(e.nome || '').slice(0, 250), formato: e.acao, erro: e.detalhes.join('\n').slice(0, 9000),
+          agente_id: String(u.id || ''), agente_nome: u.name || '', agente_grupos: (e.atencao || []).join(' | ').slice(0, 9000)
+        };
+        return client.request({ url: url, type: 'POST', contentType: 'application/json',
+          data: JSON.stringify({ custom_object_record: { name: ('Auditoria: ' + e.acao + ' ' + (e.nome || '')).slice(0, 250), custom_object_fields: campos } })
+        }).then(function () {
+          if (mon.auditoria) mon.auditoria.unshift(lerCampos({ custom_object_fields: campos }));
+        });
+      })).catch(function (err) {
+        console.error('[Validador de Campos] não foi possível gravar a auditoria', err);
+        ctx.toast('Alteração salva, mas não foi possível gravar na auditoria: ' + ctx.mensagemErroApi(err), true);
+      });
+    }
+
+    // Chamado pelo admin.js depois que as regras foram salvas (estado.regras já é a lista nova).
+    function auditarRegras(antes, depois, opcoesAntes, opcoesDepois, origem) {
+      var porId = function (lista) { var m = {}; lista.forEach(function (r) { if (r.id) m[r.id] = r; }); return m; };
+      var A = porId(antes), D = porId(depois);
+      var atencaoPorId = {};
+      ctx.problemas().forEach(function (p) {
+        var r = depois[p.regra];
+        if (r && r.id) (atencaoPorId[r.id] = atencaoPorId[r.id] || []).push((p.nivel === 'erro' ? 'Erro: ' : 'Aviso: ') + p.titulo);
+      });
+      var nota = origem === 'importar' ? ['(alteração feita pela importação de JSON)'] : [];
+      var eventos = [];
+      depois.forEach(function (r) {
+        var a = A[r.id];
+        if (!a) {
+          eventos.push({ acao: 'Criada', regraId: r.id, tipo: r.tipo, nome: nomeDaRegraAud(r), detalhes: resumoDaRegra(r).concat(nota), atencao: atencaoPorId[r.id] });
+          return;
+        }
+        var dif = diferencas(a, r);
+        if (!dif.length) return;
+        var soAtivo = dif.length === 1 && (a.ativo !== false) !== (r.ativo !== false);
+        eventos.push({ acao: soAtivo ? (r.ativo === false ? 'Desativada' : 'Ativada') : 'Atualizada', regraId: r.id, tipo: r.tipo,
+          nome: nomeDaRegraAud(r), detalhes: soAtivo ? nota : dif.concat(nota), atencao: atencaoPorId[r.id] });
+      });
+      antes.forEach(function (r) {
+        if (r.id && !D[r.id]) eventos.push({ acao: 'Excluída', regraId: r.id, tipo: r.tipo, nome: nomeDaRegraAud(r), detalhes: resumoDaRegra(r).concat(nota) });
+      });
+      if (opcoesDepois) {
+        var mudou = [];
+        [['somente_alterados', 'Valores antigos só bloqueiam se o agente alterar'], ['avisar_ao_digitar', 'Avisar o agente enquanto ele digita']].forEach(function (par) {
+          var x = (opcoesAntes || {})[par[0]], y = opcoesDepois[par[0]];
+          if (y !== undefined && String(x) !== String(y)) mudou.push(par[1] + ': ' + (String(x) === 'false' || x === false ? 'não' : 'sim') + ' → ' + (y ? 'sim' : 'não'));
+        });
+        if (mudou.length) eventos.push({ acao: 'Configuração', nome: 'Configurações gerais', detalhes: mudou });
+      }
+      return gravarAuditoria(eventos);
+    }
+
+    function filtradosAud() {
+      var f = mon.filtroAud;
+      var termo = f.busca.trim().toLowerCase();
+      return (mon.auditoria || []).filter(function (x) {
+        if (f.acao && x.formato !== f.acao) return false;
+        if (f.quem && (x.agente || x.agenteNome) !== f.quem) return false;
+        if (f.atencao && !x.agenteGrupos.length) return false;
+        if (termo && (x.campoNome + ' ' + x.erro + ' ' + x.agenteNome).toLowerCase().indexOf(termo) < 0) return false;
+        return true;
+      });
+    }
+
+    var CLASSE_ACAO = { 'Criada': 't-ok', 'Atualizada': 't-info', 'Excluída': 't-x', 'Ativada': 't-ok', 'Desativada': 't-neutro', 'Configuração': 't-info', 'Registro': 't-neutro' };
+
+    function renderAuditoria(el) {
+      var cfg = configLog();
+      if (!cfg.objeto) {
+        el.innerHTML = '<div class="faixa info-faixa">A auditoria usa o mesmo registro do Log. Ative o registro para começar a guardar quem cria, altera ou exclui regras.</div>' + cartaoAtivar();
+        return;
+      }
+      var pronto = garantirCarga();
+      if (!pronto) {
+        el.innerHTML = topoAba(cfg, false) + '<div class="cartao carregando"><span class="spinner"></span> Carregando auditoria…</div>';
+        return;
+      }
+      var acoes = {}, quem = {};
+      mon.auditoria.forEach(function (x) { acoes[x.formato] = true; if (x.agente || x.agenteNome) quem[x.agente || x.agenteNome] = x.agenteNome; });
+      var f = mon.filtroAud;
+      function opts(mapa, atual) {
+        return Object.keys(mapa).sort().map(function (k) { return '<option value="' + esc(k) + '"' + (atual === k ? ' selected' : '') + '>' + esc(mapa[k] === true ? k : mapa[k]) + '</option>'; }).join('');
+      }
+      var lista = filtradosAud();
+      var linhas = lista.map(function (x) {
+        return '<tr' + (x.agenteGrupos.length ? ' class="com-atencao"' : '') + '><td class="quando">' + dataHora(x.ts) + '</td>' +
+          '<td><b>' + esc(x.agenteNome) + '</b></td>' +
+          '<td><span class="pill ' + (CLASSE_ACAO[x.formato] || 't-neutro') + '">' + esc(x.formato) + '</span></td>' +
+          '<td>' + esc(x.campoNome) + '</td>' +
+          '<td class="mudancas">' + (x.erro ? esc(x.erro).replace(/\n/g, '<br>') : '<span class="dica">—</span>') + '</td>' +
+          '<td>' + (x.agenteGrupos.length ? '<div class="atencao">⚠ ' + x.agenteGrupos.map(esc).join('<br>⚠ ') + '</div>' : '<span class="dica">—</span>') + '</td></tr>';
+      }).join('');
+      var comAtencao = mon.auditoria.filter(function (x) { return x.agenteGrupos.length; }).length;
+      el.innerHTML = topoAba(cfg, true, 'exportar-auditoria') +
+        (mon.erro ? '<div class="faixa erro-faixa">Não foi possível ler os registros: ' + esc(mon.erro) + '</div>' : '') +
+        '<div class="ferramentas filtros-log">' +
+          '<select id="aud-acao" aria-label="Ação"><option value="">Todas as ações</option>' + opts(acoes, f.acao) + '</select>' +
+          '<select id="aud-quem" aria-label="Quem alterou"><option value="">Todas as pessoas</option>' + opts(quem, f.quem) + '</select>' +
+          '<label class="check-inline"><input type="checkbox" id="aud-atencao"' + (f.atencao ? ' checked' : '') + '> Só com atenção (' + comAtencao + ')</label>' +
+          '<input type="search" id="aud-busca" placeholder="Buscar regra, campo ou texto" value="' + esc(f.busca) + '">' +
+        '</div>' +
+        '<p class="dica contagem">' + num(lista.length) + ' alteração(ões) no período, da mais recente para a mais antiga. ' +
+          '"Atenção" mostra o que a aba Inconsistências apontava na regra logo depois da alteração.</p>' +
+        '<div class="cartao rolagem"><table class="tabela log auditoria"><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Regra</th><th>O que mudou</th><th>Atenção</th></tr></thead>' +
+        '<tbody>' + (linhas || '<tr><td colspan="6" class="dica vazio-tabela">Nenhuma alteração registrada no período. As alterações passam a ser gravadas a partir desta versão.</td></tr>') + '</tbody></table></div>';
+      [['aud-acao', 'acao'], ['aud-quem', 'quem']].forEach(function (par) {
+        $(par[0]).addEventListener('change', function () { f[par[1]] = $(par[0]).value; ctx.render(); });
+      });
+      $('aud-atencao').addEventListener('change', function () { f.atencao = $('aud-atencao').checked; ctx.render(); });
+      var busca = $('aud-busca');
+      busca.addEventListener('input', function () {
+        f.busca = busca.value;
+        clearTimeout(mon.timerAud);
+        mon.timerAud = setTimeout(function () { ctx.render(); var b = $('aud-busca'); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, 300);
+      });
+    }
+
+    function exportarAuditoria() {
+      var linhas = [['data', 'hora', 'quem', 'acao', 'regra', 'o_que_mudou', 'atencao', 'tipo_da_regra', 'regra_id']];
+      filtradosAud().forEach(function (x) {
+        var d = new Date(x.ts * 1000);
+        linhas.push([d.toLocaleDateString('pt-BR'), d.toLocaleTimeString('pt-BR'), x.agenteNome, x.formato, x.campoNome,
+          x.erro.replace(/\n/g, ' | '), x.agenteGrupos.join(' | '), x.tipo, x.regra]);
+      });
+      baixarCsv(linhas, 'auditoria-validador');
+    }
+
     // ------------------------------------------------------------ eventos
 
     document.addEventListener('change', function (ev) {
@@ -734,6 +956,7 @@
       else if (acao === 'retomar-log') pausar(true);
       else if (acao === 'recarregar-log') { mon.registros = null; ctx.render(); }
       else if (acao === 'exportar-log') exportarLog();
+      else if (acao === 'exportar-auditoria') exportarAuditoria();
       else if (acao === 'testar-log') testarRegistro(alvo);
       else if (acao === 'exportar-agentes') exportarAgentes();
       else if (acao === 'limpar-filtros') { mon.filtro = { regra: '', agente: '', grupo: '', de: '', ate: '', busca: '' }; ctx.render(); }
@@ -756,6 +979,7 @@
       }
     });
 
-    return { painel: renderPainel, log: renderLog, agentes: renderAgentes, saude: renderSaude };
+    return { painel: renderPainel, log: renderLog, agentes: renderAgentes, saude: renderSaude, auditoria: renderAuditoria,
+      auditarRegras: auditarRegras, gravarAuditoria: gravarAuditoria };
   };
 })();

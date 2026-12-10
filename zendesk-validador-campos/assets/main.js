@@ -38,7 +38,7 @@
   function marcarCampos(lista) {
     if (!marcarSuportado) return;
     var deveMarcar = {};
-    lista.forEach(function (i) { if (i.bloqueia) deveMarcar[i.regra.campo] = true; });
+    lista.forEach(function (i) { if (i.bloqueia || precisaAjuste(i)) deveMarcar[i.regra.campo] = true; });
     var ajustes = {};
     Object.keys(deveMarcar).forEach(function (id) {
       if (!(id in marcados) && rotulos[id]) {
@@ -56,6 +56,11 @@
     client.set(ajustes).then(function (res) {
       if (res && res.errors && Object.keys(res.errors).length) marcarSuportado = false;
     }).catch(function () { marcarSuportado = false; });
+  }
+
+  // Valor aceito, mas que o app corrige sozinho (ex.: SKU com espaço "123456 - 1" -> "123456-1").
+  function precisaAjuste(i) {
+    return !!(i.resultado.ok && i.resultado.ajuste && i.valor.trim() && i.resultado.valor !== i.valor);
   }
 
   function normalizarValor(v) {
@@ -267,11 +272,12 @@
 
     var itens = lista.map(function (i) {
       var vazio = !i.valor.trim();
-      var cls = !i.resultado.ok ? 'erro' : vazio ? 'vazio' : 'ok';
-      var icone = !i.resultado.ok ? '✕' : vazio ? '–' : '✓';
+      var ajustar = precisaAjuste(i);
+      var cls = !i.resultado.ok ? 'erro' : ajustar ? 'aviso' : vazio ? 'vazio' : 'ok';
+      var icone = !i.resultado.ok ? '✕' : ajustar ? '⚠' : vazio ? '–' : '✓';
       var msg = !i.resultado.ok
         ? '<div class="msg">' + escapar(i.resultado.erro) + (i.bloqueia ? '' : ' (valor antigo, não bloqueia)') + '</div>'
-        : '';
+        : ajustar ? '<div class="msg aviso">' + escapar(i.resultado.ajuste) + '</div>' : '';
       return '<li><span class="icone ' + cls + '">' + icone + '</span><div>' +
         '<div class="nome">' + escapar(nomeDaRegra(i.regra)) + '</div>' + msg + '</div></li>';
     }).join('');
@@ -314,6 +320,10 @@
             ultimoAviso[item.regra.campo] = item.valor;
             client.invoke('notify', nomeDaRegra(item.regra) + ': ' + item.resultado.erro, 'error');
           }
+        } else if (precisaAjuste(item)) {
+          // Corrige sozinho e avisa o agente do que mudou.
+          client.set(pathValor(item.regra.campo), item.resultado.valor);
+          if (opcoes.avisarAoDigitar) client.invoke('notify', nomeDaRegra(item.regra) + ': ' + item.resultado.ajuste, 'notice');
         } else if (regra.formatar && item.valor.trim() && item.resultado.valor !== item.valor) {
           client.set(pathValor(regra.campo), item.resultado.valor);
         }
@@ -342,7 +352,7 @@
       var ajustes = {};
       lista.forEach(function (i) {
         // Só normaliza valores válidos; valor antigo inválido fica como está.
-        if (i.resultado.ok && i.regra.formatar && i.valor.trim() && i.resultado.valor !== i.valor) {
+        if (precisaAjuste(i) || (i.resultado.ok && i.regra.formatar && i.valor.trim() && i.resultado.valor !== i.valor)) {
           ajustes[pathValor(i.regra.campo)] = i.resultado.valor;
         }
       });

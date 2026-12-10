@@ -354,3 +354,13 @@ button.cartao.clicavel:hover { border-color: var(--azul); }
 .resumo-condicoes { font-size: 13px; color: var(--texto); margin-top: 4px; }
 .resumo-condicoes b { font-weight: 600; }
 .nome-negocio { font-weight: 600; font-size: 14px; }
+
+/* Auditoria */
+.pill.t-ok { background: #e6f4ec; color: #038153; }
+.pill.t-info { background: var(--azul-claro); color: #1b4f7a; }
+.pill.t-neutro { background: var(--fundo); color: var(--suave); }
+.tabela.auditoria td.mudancas { font-size: 12.5px; line-height: 1.5; min-width: 260px; }
+.tabela.auditoria .atencao { color: var(--laranja); font-size: 12.5px; line-height: 1.5; }
+.tabela.auditoria tr.com-atencao td:first-child { box-shadow: inset 3px 0 0 var(--laranja); }
+.check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.info-faixa { background: var(--azul-claro); color: #1b4f7a; }

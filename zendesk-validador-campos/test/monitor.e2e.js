@@ -46,7 +46,7 @@ var CAMPOS = [
 var FORMS = [{ id: 900, name: 'Troca', active: true, ticket_field_ids: [56148796469019, 54008927644443, 33669974881435, 33670027501339] }];
 function json(o) { return Promise.resolve(JSON.parse(JSON.stringify(o))); }
 window.ZAFClient = { init: function () { return {
-  get: function () { return Promise.resolve({ currentUser: { role: 'admin' } }); },
+  get: function () { return Promise.resolve({ currentUser: { role: 'admin', id: 9001, name: 'Pamela Admin' } }); },
   metadata: function () { return Promise.resolve({ installationId: 42, settings: {} }); },
   invoke: function (acao, a, b) { if (acao === 'routeTo') window.__rotas.push([a, b]); return Promise.resolve(); },
   request: function (o) {
@@ -218,6 +218,39 @@ window.ZAFClient = { init: function () { return {
   // ---- Na aba Regras, o estado aparece como ligado.
   await page.click('#abas [data-aba="regras"]');
   assert.match(await page.textContent('.linha-log'), /ligado/);
+
+  // ---- Auditoria: quem criou, alterou, ativou/desativou ou excluiu regras.
+  await page.click('#abas [data-aba="regras"]');
+  await page.click('.regra:nth-child(1) label.toggle');                 // desativa a regra de CEP
+  await page.waitForSelector('text=Regra desativada.');
+  await page.click('.regra:nth-child(2) [data-acao="editar"]');          // muda a mensagem do pedido
+  await page.fill('#mensagem', 'Pedido só com números e R no início');
+  await page.click('#btn-salvar-regra');
+  await page.waitForSelector('text=Regra salva');
+  await page.click('.regra:nth-child(3) [data-acao="excluir"]');         // exclui a regra com campo excluído
+  await page.waitForSelector('text=Regra excluída.');
+  await page.click('#abas [data-aba="auditoria"]');
+  await page.waitForSelector('.tabela.auditoria');
+  await page.waitForFunction(() => document.querySelectorAll('.tabela.auditoria tbody tr').length >= 4);
+  const aud = await page.$$eval('.tabela.auditoria tbody tr', (tr) => tr.map((x) => x.innerText.replace(/\s+/g, ' ')));
+  assert.ok(aud.some((t) => /Pamela Admin Excluída/.test(t)), aud.join('\n'));
+  assert.ok(aud.some((t) => /Pamela Admin Atualizada .*Pedido Filho.*Mensagem: \(vazio\) → Pedido só com números/.test(t)), aud.join('\n'));
+  assert.ok(aud.some((t) => /Pamela Admin Desativada .*CEP de entrega/.test(t)), aud.join('\n'));
+  assert.ok(aud.some((t) => /Registro de bloqueios e auditoria ativados/.test(t)), aud.join('\n'));
+  // A regra com grupo inexistente não foi alterada; nenhuma alteração nova traz atenção falsa.
+  assert.ok(!aud.some((t) => /Atualizada .*Pedido Filho.*⚠/.test(t)), 'pedido não tem inconsistência');
+  // Gravado no objeto com evento "auditoria" e sem aparecer no Log.
+  const gravados = await page.evaluate(() => window.__registros.filter((r) => r.custom_object_fields.evento === 'auditoria').map((r) => r.custom_object_fields));
+  assert.ok(gravados.every((f) => f.agente_nome === 'Pamela Admin' && f.agente_id === '9001'));
+  await shot('monitor-auditoria.png');
+  await page.selectOption('#aud-acao', 'Excluída');
+  assert.strictEqual(await page.$$eval('.tabela.auditoria tbody tr', (tr) => tr.length), 1);
+  assert.match(await page.textContent('.tabela.auditoria tbody'), /Campos: Valor Item, Valor antigo/);
+  const [csvAud] = await Promise.all([page.waitForEvent('download'), page.click('[data-acao="exportar-auditoria"]')]);
+  assert.match(fs.readFileSync(await csvAud.path(), 'utf8'), /^﻿data;hora;quem;acao;regra;o_que_mudou;atencao/);
+  await page.click('#abas [data-aba="log"]');
+  await page.waitForSelector('.tabela.log');
+  assert.ok(!/Pamela Admin/.test(await page.textContent('.tabela.log')), 'auditoria não entra no Log');
 
   // ---- Pausar não apaga nada.
   await page.click('#abas [data-aba="painel"]');

@@ -173,6 +173,20 @@ const PAI = '33462945946907';
   assert.strictEqual(campos[SKU], '123456-2,987654321-1');
   assert.strictEqual(campos[PAI], 'meli_1234567890123456');
 
+  // 3b) SKU com espaço: ⚠ na hora e correção automática logo depois, com aviso ao agente.
+  await page.evaluate(([id, v]) => { window.__campos[id] = v; }, [SKU, '654321 - 3']);
+  await page.evaluate(() => window.__handlers['app.activated'] && window.__handlers['app.activated'].forEach((f) => f()));
+  await mudar(SKU, '654321 - 3');
+  await page.waitForTimeout(1500);
+  assert.strictEqual(await page.evaluate((id) => window.__campos[id], SKU), '654321-3', 'SKU corrigido sozinho');
+  assert.ok((await page.evaluate(() => window.__notificacoes)).some((n) => /Corrigido para 654321-3/.test(n)), 'avisa a correção');
+  assert.ok(!/^⚠/.test(await page.evaluate((id) => window.__rotulos[id] || '', SKU)), '⚠ sai depois de corrigido');
+  // Também corrige ao salvar, se o agente salvar antes do aviso.
+  await page.evaluate(([id]) => { window.__campos[id] = '111111 -1'; }, [SKU]);
+  r = await salvar();
+  assert.ok(r.ok, 'espaço no SKU não bloqueia: ' + r.msg);
+  assert.strictEqual(await page.evaluate((id) => window.__campos[id], SKU), '111111-1');
+
   // 4) Campo escondido (ex.: pelo app de campos condicionais) não é validado.
   await page.evaluate((id) => { window.__visiveis[id] = false; window.__campos[id] = 'abc'; }, CEP);
   r = await salvar();

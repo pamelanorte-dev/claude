@@ -105,6 +105,7 @@
 
   function iniciar() {
     return client.get('currentUser').then(function (r) {
+      if (r.currentUser) estado.usuario = { id: r.currentUser.id, name: r.currentUser.name };
       if (!r.currentUser || r.currentUser.role !== 'admin') {
         $('conteudo').innerHTML = '<div class="cartao vazio"><div class="icone-grande">' + icone('funcao', 26) + '</div>' +
           '<h3>Acesso restrito</h3><p>Apenas administradores podem editar as regras do Validador de Campos.</p></div>';
@@ -161,8 +162,10 @@
   }
 
   // Grava regras (e opções gerais) na instalação do app.
-  function salvarNoZendesk(novasRegras, novasOpcoes) {
+  function salvarNoZendesk(novasRegras, novasOpcoes, origem) {
     var url = '/api/v2/apps/installations/' + estado.installationId + '.json';
+    var regrasAntes = estado.regras.slice();
+    var opcoesAntes = { somente_alterados: estado.configuracoes.somente_alterados, avisar_ao_digitar: estado.configuracoes.avisar_ao_digitar };
     var texto = JSON.stringify(novasRegras.map(limparRegra), null, 1);
     return client.request({ url: url, type: 'GET' }).then(function (d) {
       var atual = lerSettings(d).regras || '[]';
@@ -176,7 +179,17 @@
       estado.regras = novasRegras;
       if (novasOpcoes) Object.assign(estado.configuracoes, novasOpcoes);
       render();
+      // Auditoria: não atrasa nem desfaz o salvamento se falhar.
+      if (monitor) monitor.auditarRegras(normalizarParaAuditoria(regrasAntes), normalizarParaAuditoria(novasRegras), opcoesAntes, novasOpcoes, origem);
     });
+  }
+
+  // Lê as regras do mesmo jeito dos dois lados (antes e depois), para a auditoria só mostrar o que mudou de verdade.
+  function normalizarParaAuditoria(lista) {
+    try {
+      var lidas = V.lerRegras(JSON.stringify(lista.map(limparRegra)), { incluirInativas: true, agrupadas: true });
+      return lidas.map(function (r, i) { return Object.assign(limparRegra(r), { id: lista[i].id }); });
+    } catch (e) { return lista.map(limparRegra); }
   }
 
   // Grava outras configurações (ex.: log) sem mexer nas regras.
@@ -509,7 +522,7 @@
       return toast(e.message, true);
     }
     if (!window.confirm('Substituir as ' + estado.regras.length + ' regra(s) atuais por ' + regras.length + ' regra(s) do JSON?')) return;
-    salvarNoZendesk(regras)
+    salvarNoZendesk(regras, null, 'importar')
       .then(function () { toast(regras.length + ' regra(s) importada(s).'); })
       .catch(function (e) { toast('Erro ao importar: ' + mensagemErroApi(e), true); });
   }

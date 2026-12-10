@@ -91,6 +91,13 @@ test('sku_quantidade', () => {
   passa('sku_quantidade', '123456-1', '123456-1');
   passa('sku_quantidade', '123456789-2, 123456-1', '123456789-2,123456-1');
   passa('sku_quantidade', '123456-1\n654321-3', '123456-1,654321-3');
+  // Espaço não é aceito como está: o app corrige sozinho e avisa (ajuste).
+  const r = validar('123456 - 1', { tipo: 'sku_quantidade' });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.valor, '123456-1');
+  assert.match(r.ajuste, /Corrigido para 123456-1/);
+  assert.strictEqual(validar('123456-1', { tipo: 'sku_quantidade' }).ajuste, undefined);
+  assert.strictEqual(validar('123456-1, 654321-2', { tipo: 'sku_quantidade' }).ajuste, 'Tinha espaço. Corrigido para 123456-1,654321-2.');
   falha('sku_quantidade', '-1');
   falha('sku_quantidade', '123456');
   falha('sku_quantidade', '123456-0');

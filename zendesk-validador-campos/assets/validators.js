@@ -219,7 +219,10 @@
       if (Number(m[2]) < 1) return erro('Quantidade do item "' + originais[i] + '" deve ser maior que zero.');
       itens.push(item);
     }
-    return ok(itens.join(','));
+    var r = ok(itens.join(','));
+    // Espaços não são aceitos (ex.: "123456 - 1"): o app corrige sozinho para "123456-1", mesmo sem "Padronizar ao salvar".
+    if (/\s/.test(v.trim())) r.ajuste = 'Tinha espaço. Corrigido para ' + r.valor + '.';
+    return r;
   }
 
   // ------------------------------------------------------ Genéricos
