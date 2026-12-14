@@ -162,3 +162,9 @@ O app Gerenciador de Campos bloqueia Em espera em Acompanhar entrega e coloca a 
 | Resolver | `60125311566491` | idem + **remove a tag** (senão, resposta do cliente ao e-mail seria resolvida de novo na hora) |
 
 Produção ainda está na versão só com Em espera.
+
+### Correção após teste no ticket 100183 (pai 100182)
+
+- A trigger de comentário existente (`48158532048283`) voltou ao original (só Em espera). Com "Em espera ou tag", ela também rodava no **pai**, que ficou com a tag do validador: o pai recebeu o comentário duas vezes.
+- Nova trigger só para o filho: `60129972501787` "[Inclui Comentário Interno] - Rastreio Desatualizado | Entrega | Conversa paralela (tag validador)", posição 23, exige `conversa_paralela_ticket_filho` + tag do validador. Em produção, isso evita mexer na `48163849178267`.
+- O 100183 foi salvo como Aberto com Link, Prazo e Produto **vazios**: os validadores do app só rodam em Em espera. O filho foi resolvido e o e-mail (corretamente) não saiu. Precisa de ajuste no app.
