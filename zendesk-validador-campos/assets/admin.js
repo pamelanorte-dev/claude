@@ -711,7 +711,7 @@
     cabecalhoChave: { tipo: 'text', rotulo: 'Cabeçalho da chave da API', placeholder: 'Ex.: apikey',
       dica: 'Nome do cabeçalho em que o Kong espera a chave. Para "Authorization: Bearer <chave>", escreva: Authorization: Bearer. Vazio = sem chave. A chave em si fica em Admin Center › Apps › Validador de Campos › Configurações.' },
     urlApi: { tipo: 'text', rotulo: 'Endereço da API', placeholder: '',
-      dica: 'Use {cep} no lugar do CEP. Vazio = rota padrão do Kong (apis.redekasa.com). Outro domínio precisa ser liberado no app.' },
+      dica: 'Use {cep} no lugar do CEP. Vazio = sandbox (apis.redekasa.com). Em produção use https://apis.madeiramadeira.com.br/support/user/v1/mm/address/by-zipcode/{cep}. Só esses dois domínios são liberados no app.' },
     maxDigitosAgencia: { tipo: 'number', rotulo: 'Máximo de números na agência', dica: 'Agência + dígito. Vazio = 5, como no site.' },
     maxDigitosConta: { tipo: 'number', rotulo: 'Máximo de números na conta', dica: 'Conta + dígito. Vazio = 13, como no site.' },
     mensagemVazio: { tipo: 'text', rotulo: 'Mensagem quando o solicitante estiver vazio', placeholder: 'Ex.: Preencha o solicitante com o cliente antes de salvar.' },

@@ -56,7 +56,7 @@ Tipo de regra **Endereço pelo CEP**: quando o agente digita um CEP válido, o a
 - CEP que a API **não encontra** bloqueia o envio (opção *Aceitar CEP que a API não encontra* para não bloquear). O formato do CEP é conferido como na regra de CEP.
 - Se a API **falhar ou demorar**, o agente não é travado: só não preenche. No salvamento, o app espera no máximo 6 segundos pela consulta.
 - **Chave:** se a rota pedir chave, informe o nome do cabeçalho na regra (ex.: `apikey` ou `Authorization: Bearer`) e cole a chave em Admin Center › Apps e integrações › Apps do Zendesk Support › Validador de Campos › **Configurações** › *Chave da API de endereço*. Ela é uma configuração segura: não aparece para agentes nem na tela do app, e o Zendesk a injeta na chamada.
-- As chamadas saem dos **servidores do Zendesk** (proxy do app), não do computador do agente. O domínio `apis.redekasa.com` está liberado no `manifest.json`; outro domínio precisa ser adicionado lá.
+- As chamadas saem dos **servidores do Zendesk** (proxy do app), não do computador do agente. Os domínios `apis.redekasa.com` (sandbox, padrão) e `apis.madeiramadeira.com.br` (produção) estão liberados no `manifest.json`. Em produção, preencha **Endereço da API** na regra com `https://apis.madeiramadeira.com.br/support/user/v1/mm/address/by-zipcode/{cep}`.
 - O botão **Consultar este CEP na API** (etapa 4 do editor) faz a consulta de verdade, para conferir acesso e resposta.
 
 ## Acompanhamento (abas da tela de admin)

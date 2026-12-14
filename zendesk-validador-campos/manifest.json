@@ -21,7 +21,7 @@
       }
     }
   },
-  "version": "1.13.0",
+  "version": "1.13.1",
   "frameworkVersion": "2.0",
   "parameters": [
     {
@@ -54,6 +54,7 @@
     }
   ],
   "domainWhitelist": [
-    "apis.redekasa.com"
+    "apis.redekasa.com",
+    "apis.madeiramadeira.com.br"
   ]
 }
