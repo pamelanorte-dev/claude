@@ -136,3 +136,14 @@ Regras para reaproveitar o webhook em outros fluxos: sempre condicionar a "Ticke
 - O campo **tem que ser gravado na criação do filho**. Gravando no mesmo envio do Em espera, o webhook chega com o filho já Resolvido e o Zendesk recusa (422: campos obrigatórios para resolver, como "Descrição da reclamação" e "Tipo de venda").
 - Comentário sozinho é aceito mesmo em ticket resolvido; mudança de campo não. Vale para o pai também: quem reaproveitar o webhook "[Ticket] Update Ticket Pai" para mudar campos do pai precisa considerar isso.
 - A trigger de preencher agora coloca a tag `cp_ticket_principal_solicitado` na primeira tentativa, para nunca repetir a chamada.
+
+## Produção: ticket principal via campo (14/12/2026)
+
+| Peça | ID | Situação |
+|---|---|---|
+| Campo "Ticket principal (conversa paralela)" | `60128839480219` | criado, fora dos formulários |
+| Trigger "Gravar número do ticket principal no ticket filho" | `60128836322715` | **inativa**, posição 5 da categoria, logo depois da `33955511693851`; usa `[Ticket] Update` (`01JTNG6RPX50MBY1B4BTNTDBYT`) |
+| Webhook "[Ticket] Update Ticket Pai" | `01M9VD72EBAH3NCZQV2J6WMJYQ` | `PUT /api/v2/tickets/{{ticket.ticket_field_60128839480219}}.json` (endereço corrigido: estava apontando para o sandbox) |
+| Trigger de replicar | `60100958454555` | **inativa**; agora com a condição do campo preenchido e a ação do webhook acima |
+
+Credencial do webhook de produção: não foi possível confirmar pela API (o teste de webhook do Zendesk não usa a credencial salva). Conferir no primeiro ticket real: se a replicação falhar com 401, a credencial é a do sandbox.
