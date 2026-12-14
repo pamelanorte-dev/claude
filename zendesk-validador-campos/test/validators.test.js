@@ -461,3 +461,13 @@ test('só bloquear quando estiver vazio', () => {
   assert.ok(!validar('-', r).ok, '"-" conta como vazio');
   assert.strictEqual(validar('', { tipo: 'pedido', obrigatorio: true, mensagem: 'Sem letras.' }).erro, 'Campo obrigatório.');
 });
+
+test('tags da regra de negócio', () => {
+  const V = require('../assets/validators.js');
+  assert.deepStrictEqual(V.normalizarTags('Entrega Atrasada, ação-PJ; ação-PJ'), ['entrega_atrasada', 'acao-pj']);
+  assert.deepStrictEqual(V.normalizarTags(['Entrega Atrasada', 'X']), ['entrega_atrasada', 'x']);
+  const base = { tipo: 'bloqueio', condicoes: [{ campo: '1', op: 'vazio' }] };
+  assert.strictEqual(V.lerRegras(JSON.stringify([Object.assign({ acao: 'tag', tags: ['a'] }, base)]))[0].acao, 'tag', 'só tag não exige mensagem');
+  assert.throws(() => V.lerRegras(JSON.stringify([Object.assign({ acao: 'tag' }, base)])), /tag/);
+  assert.throws(() => V.lerRegras(JSON.stringify([Object.assign({ acao: 'ambos', tags: ['a'] }, base)])), /mensagem/);
+});

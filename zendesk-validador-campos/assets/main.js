@@ -321,7 +321,13 @@
       if (ehBloqueio(r)) {
         // Regra de negócio: a situação descrita acontece -> bloqueia sempre (não depende de o agente ter mexido).
         var acontece = V.condicoesAtendidas(r, estado.brutos, estado.canal, estado.visiveis);
-        lista.push({ regra: r, valor: '', resultado: acontece ? { ok: false, erro: r.mensagem } : { ok: true, valor: '' }, bloqueia: acontece });
+        if (r.acao === 'tag') {
+          // Só adiciona tag: não bloqueia; a tag entra no ticket ao salvar (ex.: para acionar um gatilho).
+          lista.push({ regra: r, valor: '', resultado: { ok: true, valor: '' }, bloqueia: false, tags: acontece ? r.tags : null });
+          return;
+        }
+        lista.push({ regra: r, valor: '', resultado: acontece ? { ok: false, erro: r.mensagem } : { ok: true, valor: '' }, bloqueia: acontece,
+          tags: acontece && r.acao === 'ambos' ? r.tags : null });
         return;
       }
       if (ehBanco(r)) {
@@ -412,6 +418,10 @@
       var msg = !i.resultado.ok
         ? '<div class="msg">' + escapar(i.resultado.erro) + (i.bloqueia ? '' : ' (valor antigo, não bloqueia)') + '</div>'
         : ajustar ? '<div class="msg aviso">' + escapar(i.resultado.ajuste) + '</div>' : '';
+      if (i.tags && i.tags.length) {
+        msg += '<div class="msg tag">Ao salvar, adiciona a tag ' + escapar(i.tags.join(', ')) + '</div>';
+        if (i.resultado.ok) { cls = 'aviso'; icone = '#'; }
+      }
       return '<li><span class="icone ' + cls + '">' + icone + '</span><div>' +
         '<div class="nome">' + escapar(nomeDaRegra(i.regra)) + '</div>' + msg + '</div></li>';
     }).join('');
@@ -485,6 +495,13 @@
       render(lista);
       marcarCampos(lista);
       var bloqueios = lista.filter(function (i) { return i.bloqueia; });
+      // Regras de negócio com tag: a tag vai para o ticket (bloqueando ou não). No bloqueio, ela é gravada
+      // quando o agente salvar de novo.
+      var tags = [];
+      lista.forEach(function (i) { (i.tags || []).forEach(function (t) { if (tags.indexOf(t) < 0) tags.push(t); }); });
+      var comTags = tags.length
+        ? client.invoke('ticket.tags.add', tags).catch(function (e) { console.warn('[Validador de Campos] não foi possível adicionar tags', e); })
+        : Promise.resolve();
       if (bloqueios.length) {
         abrirJanelaDeErros(bloqueios);
         registrarBloqueios(bloqueios, estado);
@@ -493,8 +510,11 @@
           ? (ehBloqueio(bloqueios[0].regra) ? 'Ticket não salvo. ' : 'Ticket não salvo. Corrija o campo ' + nomes[0] + ': ') + bloqueios[0].resultado.erro
           : 'Ticket não salvo. ' + bloqueios.length + (bloqueios.some(function (i) { return ehBloqueio(i.regra); }) ? ' pendências: ' : ' campos fora do padrão: ') +
             nomes.join(', ') + '. Veja os detalhes na janela aberta.';
-        return Promise.reject(msg);
+        return comTags.then(function () { return Promise.reject(msg); });
       }
+      lista.forEach(function (i) {
+        if (i.tags && i.regra.acao === 'tag' && String(i.regra.mensagem || '').trim()) client.invoke('notify', i.regra.mensagem, 'notice');
+      });
       // Grava os valores já normalizados (ex.: CEP só com dígitos).
       var ajustes = {};
       lista.forEach(function (i) {
@@ -503,7 +523,9 @@
           ajustes[pathValor(i.regra.campo)] = i.resultado.valor;
         }
       });
-      return Object.keys(ajustes).length ? client.set(ajustes).then(function () { return true; }) : true;
+      return comTags.then(function () {
+        return Object.keys(ajustes).length ? client.set(ajustes).then(function () { return true; }) : true;
+      });
     }, function (e) {
       // Falha ao ler o ticket: não trava o agente por erro do próprio app.
       console.error('[Validador de Campos] erro ao validar no salvamento', e);

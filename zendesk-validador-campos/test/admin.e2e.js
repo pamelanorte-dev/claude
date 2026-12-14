@@ -400,6 +400,30 @@ async function abrir(browser, antes) {
   await neg.click('.regra:nth-child(4) [data-acao="editar"]');
   assert.ok(await neg.isChecked('input[name=juncao][value=ou]'));
   await neg.keyboard.press('Escape');
+
+  // Regra de negócio que só adiciona tag (deixa salvar), sem mensagem obrigatória.
+  await neg.click('#btn-nova');
+  await neg.click('label:has(input[value=negocio]) span');
+  await neg.fill('#nome-regra', 'Marca entrega atrasada');
+  await neg.selectOption('#condicoes select[data-c=campo][data-k="0"]', '33402016095131');
+  await neg.check('#condicoes input[data-c=valor][data-k="0"][value="ticket_field_categoria_entrega_problemas_com_a_entrega"]', { force: true });
+  assert.ok(await neg.isHidden('#linha-tags'));
+  await neg.click('label:has(input[name=acao][value=tag])');
+  assert.ok(await neg.isVisible('#linha-tags'));
+  await neg.fill('#tags', 'Entrega Atrasada, validador');
+  assert.strictEqual(await neg.textContent('#tags-previa'), 'Será adicionado: entrega_atrasada, validador');
+  assert.match(await neg.textContent('#dica-mensagem'), /opcional/);
+  if (pastaPrints) await neg.screenshot({ path: path.join(pastaPrints, 'admin-tag.png'), fullPage: true });
+  await neg.click('#btn-salvar-regra');
+  await neg.waitForSelector('#editor', { state: 'hidden' });
+  salvoNeg = await lerSalvo(neg);
+  assert.strictEqual(salvoNeg[4].acao, 'tag');
+  assert.deepStrictEqual(salvoNeg[4].tags, ['entrega_atrasada', 'validador']);
+  assert.match(await neg.textContent('.regra:nth-child(5)'), /Adiciona a tag entrega_atrasada, validador quando/);
+  await neg.click('.regra:nth-child(5) [data-acao="editar"]');
+  assert.ok(await neg.isChecked('input[name=acao][value=tag]'));
+  assert.strictEqual(await neg.inputValue('#tags'), 'entrega_atrasada, validador');
+  await neg.keyboard.press('Escape');
   await neg.close();
 
   // ---- Endereço pelo CEP: campos encontrados pelo nome, opções do Estado ligadas às UFs e consulta de teste.

@@ -728,7 +728,12 @@
         if (!r.condicoes.length && !(r.status && r.status.length)) {
           throw new Error('Regra #' + (i + 1) + ': adicione pelo menos uma condição.');
         }
-        if (!String(r.mensagem || '').trim()) throw new Error('Regra #' + (i + 1) + ': escreva a mensagem que o agente vai ver.');
+        // acao: 'bloquear' (padrão) · 'tag' (só adiciona as tags e deixa salvar) · 'ambos' (bloqueia e adiciona as tags).
+        if (r.acao !== 'tag' && r.acao !== 'ambos') delete r.acao;
+        r.tags = normalizarTags(r.tags);
+        if (!r.tags.length) delete r.tags;
+        if ((r.acao === 'tag' || r.acao === 'ambos') && !r.tags) throw new Error('Regra #' + (i + 1) + ': informe a tag que será adicionada ao ticket.');
+        if (r.acao !== 'tag' && !String(r.mensagem || '').trim()) throw new Error('Regra #' + (i + 1) + ': escreva a mensagem que o agente vai ver.');
         var vistos = {};
         r.campos = r.condicoes.map(function (c) { return c.campo; }).filter(function (id) {
           if (id === CAMPO_CANAL || id === CAMPO_SOLICITANTE || vistos[id]) return false;
@@ -860,6 +865,16 @@
       condicaoOk(regra.funcoes, regra.funcoesModo, contexto.funcoes || []);
   }
 
+  // Tags do Zendesk: minúsculas, sem espaço (espaço vira _), sem acento e sem caracteres especiais.
+  function normalizarTags(v) {
+    var lista = Array.isArray(v) ? v : String(v || '').split(/[,;]+/);
+    var vistas = {};
+    return lista.map(function (t) {
+      return String(t || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, '_').replace(/[^a-z0-9_\-:\/.]/g, '');
+    }).filter(function (t) { if (!t || vistas[t]) return false; vistas[t] = true; return true; });
+  }
+
   // Exemplo válido que respeita a configuração da regra (letras do pedido, mínimo de dígitos…).
   function exemploDaRegra(regra) {
     var tipo = regra.tipo;
@@ -932,6 +947,7 @@
     aplicaAoContexto: aplicaAoContexto,
     mensagemPadrao: mensagemPadrao,
     exemploDaRegra: exemploDaRegra,
+    normalizarTags: normalizarTags,
     ehEnchimento: ehEnchimento,
     descricoes: descricoes,
     tipos: Object.keys(tipos),

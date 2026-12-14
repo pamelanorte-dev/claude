@@ -143,6 +143,21 @@
             <div id="opcoes-tipo"></div>
             </div>
 
+            <div id="bloco-acao" hidden>
+              <label class="rotulo">Quando a situação acontecer</label>
+              <div class="segmentado" role="radiogroup" aria-label="O que fazer">
+                <label><input type="radio" name="acao" value="bloquear" checked><span>Bloquear o envio</span></label>
+                <label><input type="radio" name="acao" value="tag"><span>Só adicionar tag</span></label>
+                <label><input type="radio" name="acao" value="ambos"><span>Bloquear e adicionar tag</span></label>
+              </div>
+              <p class="dica" id="dica-acao"></p>
+              <div id="linha-tags" hidden>
+                <label class="rotulo" for="tags">Tags para adicionar ao ticket <span class="dica">separe por vírgula; espaço vira _</span></label>
+                <input type="text" id="tags" placeholder="Ex.: validador_entrega_atrasada">
+                <p class="dica" id="tags-previa"></p>
+              </div>
+            </div>
+
             <div class="interruptores" id="interruptores-campo">
               <label class="interruptor"><input type="checkbox" id="obrigatorio"><span class="trilho"></span> Obrigatório</label>
               <label class="interruptor"><input type="checkbox" id="soVazio"><span class="trilho"></span> Só bloquear quando estiver vazio (preenchido passa, sem conferir o formato)</label>

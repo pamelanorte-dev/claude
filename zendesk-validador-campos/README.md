@@ -29,6 +29,7 @@ Além de validar o preenchimento, uma regra pode **bloquear o envio numa situaç
 Exemplos:
 - Formulário Entrega + *Motivo - Entrega* é "Problemas durante a entrega" + *Submotivo* é "Minha entrega está atrasada" + salvar como **Em espera** → bloqueia
 - *Canal do ticket* é "Ticket novo" + *Canal de atendimento* está vazio → bloqueia (ticket manual sem canal)
+- **Ação** de cada regra de negócio: *Bloquear o envio*, *Só adicionar tag* (o ticket salva normalmente e recebe as tags, por exemplo para acionar um gatilho; não conta como erro no Painel) ou *Bloquear e adicionar tag* (a tag é gravada quando o agente salvar de novo). As tags são normalizadas como no Zendesk: minúsculas, sem acento, espaço vira `_`
 - *Solicitante* está vazio → uma regra com a mensagem do vazio; *Solicitante* é um agente ou admin → outra regra com outra mensagem
 
 Uma condição sobre um campo que está **escondido** no ticket (fora do formulário ou escondido por condição/app) não conta: o agente não tem como preencher, então a regra não bloqueia. A regra de negócio bloqueia sempre que a situação acontece (não depende de o agente ter mexido no campo) e entra no Log, no Painel e no ranking de Agentes como as outras. A aba Inconsistências avisa quando um campo ou uma opção usada numa condição deixa de existir.

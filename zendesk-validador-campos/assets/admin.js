@@ -361,7 +361,8 @@
       var PAPEIS = ['Banco: ', 'Agência: ', 'Conta: '];
       var chipsCampos = negocio
         ? '<div class="nome-negocio">' + esc(r.nomeRegra || 'Regra de negócio') + '</div>' +
-          '<div class="resumo-condicoes">Bloqueia quando ' + ((r.condicoes || []).length
+          '<div class="resumo-condicoes">' + (r.acao === 'tag' ? 'Adiciona a tag ' + esc((r.tags || []).join(', ')) + ' quando '
+            : r.acao === 'ambos' ? 'Bloqueia e adiciona a tag ' + esc((r.tags || []).join(', ')) + ' quando ' : 'Bloqueia quando ') + ((r.condicoes || []).length
             ? (r.condicoes || []).map(function (c) { return descreverCondicao(c, true); }).join(' <span class="e">' + (r.juncao === 'ou' ? 'ou' : 'e') + '</span> ')
             : 'o ticket é salvo no status escolhido') + '</div>'
         : r.campos.slice(0, 8).map(function (id, k) {
@@ -725,6 +726,8 @@
     $('info-solicitante').hidden = !sol;
     $('bloco-banco').hidden = !banco;
     $('bloco-negocio').hidden = !negocio;
+    $('bloco-acao').hidden = !negocio;
+    atualizarAcao();
     $('bloco-tipo').hidden = negocio;
     $('interruptores-campo').hidden = sol || negocio;
     $('bloquearEnchimento').closest('label').hidden = banco;
@@ -741,8 +744,35 @@
     $('etapa3-titulo').textContent = negocio ? 'Bloqueio' : 'Validação';
     $('etapa3-sub').textContent = negocio ? 'Quando bloquear e o que o agente vê' : 'O formato aceito e quando validar';
     $('rotulo-status').textContent = negocio ? 'Bloquear quando o ticket for salvo como' : 'Só validar quando o ticket for salvo como';
-    $('dica-mensagem').textContent = negocio ? 'obrigatória — aparece na janela de erro' : 'opcional — vazio usa a mensagem padrão abaixo';
+    $('dica-mensagem').textContent = negocio
+      ? (acaoAtual() === 'tag' ? 'opcional — se preenchida, aparece como aviso ao salvar' : 'obrigatória — aparece na janela de erro')
+      : 'opcional — vazio usa a mensagem padrão abaixo';
   }
+
+  function acaoAtual() {
+    var el = document.querySelector('input[name=acao]:checked');
+    return el ? el.value : 'bloquear';
+  }
+  var DICAS_ACAO = {
+    bloquear: 'O ticket não é salvo e o agente vê a mensagem.',
+    tag: 'O ticket é salvo normalmente e recebe as tags (dá para usar num gatilho). Não conta como erro no Painel.',
+    ambos: 'O ticket não é salvo e já recebe as tags; elas são gravadas quando o agente salvar de novo.'
+  };
+  function atualizarAcao() {
+    var a = acaoAtual();
+    $('dica-acao').textContent = DICAS_ACAO[a];
+    $('linha-tags').hidden = a === 'bloquear';
+    var tags = V.normalizarTags($('tags').value);
+    $('tags-previa').textContent = tags.length ? 'Será adicionado: ' + tags.join(', ') : '';
+    if (ehNegocio()) {
+      $('dica-mensagem').textContent = a === 'tag' ? 'opcional — se preenchida, aparece como aviso ao salvar' : 'obrigatória — aparece na janela de erro';
+      $('etapa3-titulo').textContent = a === 'tag' ? 'Ação' : 'Bloqueio';
+      $('etapa3-sub').textContent = a === 'tag' ? 'O que acontece com o ticket e o que o agente vê' : 'Quando bloquear e o que o agente vê';
+      $('rotulo-status').textContent = a === 'tag' ? 'Só quando o ticket for salvo como' : 'Bloquear quando o ticket for salvo como';
+    }
+  }
+  todos('input[name=acao]').forEach(function (el) { el.addEventListener('change', atualizarAcao); });
+  $('tags').addEventListener('input', atualizarAcao);
 
   function aoTrocarModo() {
     if (ehNegocio() && !estado.condicoes.length) estado.condicoes.push({ campo: '', op: 'igual', valores: [], busca: '' });
@@ -1115,6 +1145,9 @@
     marcarRadio('modoRegra', negocio ? 'negocio' : 'preenchimento');
     $('nome-regra').value = regra.nomeRegra || '';
     marcarRadio('juncao', regra.juncao === 'ou' ? 'ou' : 'e');
+    marcarRadio('acao', regra.acao === 'tag' || regra.acao === 'ambos' ? regra.acao : 'bloquear');
+    $('tags').value = (regra.tags || []).join(', ');
+    atualizarAcao();
     $('dica-juncao').textContent = regra.juncao === 'ou'
       ? 'Bloqueia quando pelo menos uma das condições acontecer.'
       : 'Bloqueia quando todas as condições acontecem ao mesmo tempo.';
@@ -1194,6 +1227,7 @@
       r.tipo = 'bloqueio';
       r.nomeRegra = $('nome-regra').value.trim();
       if (juncaoAtual() === 'ou') r.juncao = 'ou';
+      if (acaoAtual() !== 'bloquear') { r.acao = acaoAtual(); r.tags = V.normalizarTags($('tags').value); }
       r.condicoes = estado.condicoes.filter(function (c) { return c.campo; }).map(function (c) {
         var especial = c.campo === V.CAMPO_CANAL || c.campo === V.CAMPO_SOLICITANTE;
         var o = { campo: especial ? c.campo : Number(c.campo), op: c.op };
