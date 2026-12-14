@@ -197,12 +197,12 @@
   }
   function usaSolicitanteNaCondicao() {
     return regras.some(function (r) {
-      return ehBloqueio(r) && (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_SOLICITANTE; });
+      return (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_SOLICITANTE; });
     });
   }
   function usaCanal() {
     return regras.some(function (r) {
-      return ehBloqueio(r) && (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_CANAL; });
+      return (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_CANAL; });
     });
   }
 
@@ -227,10 +227,8 @@
     var condicao = {};
     regras.forEach(function (r) {
       if (ehSolicitante(r)) return;
-      if (ehBloqueio(r)) {
-        r.camposCondicao.forEach(function (id) { if (!condicao[id]) { condicao[id] = true; paths.push(pathValor(id), pathVisivel(id)); } });
-        return;
-      }
+      (r.camposCondicao || []).forEach(function (id) { if (!condicao[id]) { condicao[id] = true; paths.push(pathValor(id), pathVisivel(id)); } });
+      if (ehBloqueio(r)) return;
       paths.push(pathValor(r.campo), pathVisivel(r.campo), pathRotulo(r.campo));
     });
     // Canal de origem do ticket: lido à parte, porque uma falha nele não pode impedir o resto.
@@ -304,6 +302,9 @@
     if (r.status && r.status.length && r.status.indexOf(estado.status) < 0) return false;
     var ctx = contexto ? { grupos: contexto.grupos, funcoes: contexto.funcoes, grupoTicket: estado.grupoTicket } : null;
     if (!V.aplicaAoContexto(r, ctx)) return false;
+    // Regra de preenchimento com condições ("só validar quando …").
+    if (!ehBloqueio(r) && r.condicoes && r.condicoes.length &&
+        !V.condicoesAtendidas(r, estado.brutos, estado.canal, estado.visiveis)) return false;
     return true;
   }
 
@@ -358,7 +359,7 @@
         resultado: res,
         // Valor antigo inválido (ex.: vindo de integração) só bloqueia se o agente mexer nele.
         // Campo obrigatório vazio bloqueia sempre: vazio não é "valor antigo fora do padrão".
-        bloqueia: !res.ok && (alterado || !opcoes.somenteAlterados || ((r.obrigatorio || r.soVazio) && !valor.trim()))
+        bloqueia: !res.ok && (alterado || r.validarAntigos || !opcoes.somenteAlterados || ((r.obrigatorio || r.soVazio) && !valor.trim()))
       });
     });
     return lista;
@@ -683,7 +684,7 @@
 
     regras.forEach(function (r) {
       if (ehSolicitante(r)) return;
-      var ids = ehBloqueio(r) ? r.camposCondicao : [r.campo];
+      var ids = ehBloqueio(r) ? r.camposCondicao : [r.campo].concat(r.camposCondicao || []);
       ids.forEach(function (id) {
         client.on('ticket.custom_field_' + id + '.changed', function () { aoMudarCampo(r, id); });
       });

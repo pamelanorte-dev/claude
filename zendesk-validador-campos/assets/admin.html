@@ -79,7 +79,9 @@
             <div id="bloco-negocio" hidden>
               <label class="rotulo" for="nome-regra">Nome da regra <span class="dica">aparece para o agente e no Painel</span></label>
               <input type="text" id="nome-regra" maxlength="80" placeholder="Ex.: Entrega atrasada não pode ir para Em espera">
-              <label class="rotulo">Quando bloquear</label>
+              <div id="bloco-condicoes">
+              <label class="rotulo" id="rotulo-condicoes">Quando bloquear</label>
+              <p class="dica" id="dica-condicoes" hidden>Opcional. Sem condição, a regra vale sempre. Ex.: só validar quando Motivo = Acompanhar entrega.</p>
               <div class="segmentado" role="radiogroup" aria-label="Como juntar as condições">
                 <label><input type="radio" name="juncao" value="e" checked><span>Todas as condições (E)</span></label>
                 <label><input type="radio" name="juncao" value="ou"><span>Qualquer uma (OU)</span></label>
@@ -87,6 +89,7 @@
               <p class="dica" id="dica-juncao">Bloqueia quando todas as condições acontecem ao mesmo tempo.</p>
               <div id="condicoes"></div>
               <button type="button" class="btn" data-acao="add-condicao">+ Adicionar condição</button>
+              </div>
             </div>
 
             <div id="bloco-campos">
@@ -162,8 +165,11 @@
               <label class="interruptor"><input type="checkbox" id="obrigatorio"><span class="trilho"></span> Obrigatório</label>
               <label class="interruptor"><input type="checkbox" id="soVazio"><span class="trilho"></span> Só bloquear quando estiver vazio (preenchido passa, sem conferir o formato)</label>
               <label class="interruptor"><input type="checkbox" id="bloquearEnchimento" checked><span class="trilho"></span> Bloquear "-", "n/a", "x", "false" e similares</label>
+              <label class="interruptor"><input type="checkbox" id="validarAntigos"><span class="trilho"></span> Bloquear também valor antigo fora do padrão (ex.: data que já passou), mesmo que o agente não mexa no campo</label>
               <label class="interruptor"><input type="checkbox" id="formatar" checked><span class="trilho"></span> <span id="rotulo-formatar">Padronizar o valor ao salvar (ex.: tirar pontos e traços)</span></label>
             </div>
+
+            <div id="lugar-condicoes"></div>
 
             <label class="rotulo"><span id="rotulo-status">Só validar quando o ticket for salvo como</span> <span class="dica">deixe vazio para sempre</span></label>
             <div class="chips-check" id="lista-status"></div>

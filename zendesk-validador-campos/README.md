@@ -19,6 +19,13 @@ Cada regra define:
 - **Bloquear enchimento**: `-`, `--`, `.`, `n/a`, `x`, `false`, `null`, `sem`, `nenhum`… são recusados (ligado por padrão). Sem a informação, o agente deixa o campo vazio
 - **Padronizar ao salvar**: ex.: `R$ 1.500,50` → `1500.50`, `01310-100` → `01310100`, `r123` → `R123` (mesmo formato que já existe nos tickets)
 
+### Link, Data e condições nas regras de preenchimento
+
+- **Link (URL):** precisa de domínio com ponto (ex.: `rastreio.com.br`) e não pode ter espaço. Sem `http(s)://`, o app completa com `https://`. Opções: exigir `https://` e aceitar só alguns domínios.
+- **Data:** aceita campo de data do Zendesk ou texto `DD/MM/AAAA`. Opção **Datas aceitas**: só futuras (depois de hoje), hoje ou futuras, só passadas, hoje ou passadas; e um limite de dias à frente.
+- **Só validar quando (condições):** qualquer regra de preenchimento pode ter condições, como na regra de negócio (ex.: Motivo = Acompanhar entrega **e** Submotivo = Link de rastreio desatualizado). Sem condição, vale sempre.
+- **Bloquear também valor antigo:** por padrão, valor antigo fora do padrão só bloqueia se o agente mexer no campo. Com esta opção, bloqueia mesmo sem mexer (ex.: uma data que já passou).
+
 ### Regras de negócio
 
 Além de validar o preenchimento, uma regra pode **bloquear o envio numa situação**. Na tela de admin, em **Nova regra**, escolha **Regra de negócio** e monte:
@@ -93,5 +100,6 @@ node --test test/*.test.js        # regras de validação
 node test/sidebar.e2e.js          # barra lateral (Zendesk simulado, requer Playwright)
 node test/admin.e2e.js            # tela de admin (Zendesk simulado, requer Playwright)
 node test/monitor.e2e.js          # painel, agentes, log e inconsistências (Zendesk simulado)
+node test/entrega.e2e.js          # acompanhar entrega: condições, link e data
 node test/negocio.e2e.js          # regras de negócio e dados bancários no ticket (Zendesk simulado)
 ```

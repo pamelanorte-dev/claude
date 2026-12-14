@@ -742,7 +742,7 @@
       formatar: 'Padronizar ao salvar', bloquearEnchimento: 'Recusar "-", "n/a" e parecidos', condicoes: 'Condições', juncao: 'Juntar condições com', acao: 'Ação', tags: 'Tags',
       nomeRegra: 'Nome da regra', somenteProprioAgente: 'Só quando é o próprio agente', aceitarSemSolicitante: 'Aceitar ticket sem solicitante', permitirValores: 'Valores sempre aceitos',
       mascara: 'Gravar com máscara', permitirNegativo: 'Aceitar negativos', minimo: 'Valor mínimo', maximo: 'Valor máximo',
-      mensagemVazio: 'Mensagem (solicitante vazio)', prefixos: 'Letras aceitas no início', sufixos: 'Letras aceitas no final', minDigitos: 'Mínimo de dígitos', maxDigitos: 'Máximo de dígitos',
+      mensagemVazio: 'Mensagem (solicitante vazio)', exigirHttps: 'Exigir https', dominios: 'Sites aceitos', periodo: 'Datas aceitas', maxDias: 'Máximo de dias à frente', prefixos: 'Letras aceitas no início', sufixos: 'Letras aceitas no final', minDigitos: 'Mínimo de dígitos', maxDigitos: 'Máximo de dígitos',
       minCaracteres: 'Mínimo de caracteres', maxCaracteres: 'Máximo de caracteres', regex: 'Expressão regular',
       maxDigitosAgencia: 'Máximo de números na agência', maxDigitosConta: 'Máximo de números na conta',
       endereco: 'Campos do endereço', enderecos: 'CEPs e campos do endereço', sobrescrever: 'Sobrescrever endereço já preenchido', soPreencherVazios: 'Só preencher campos vazios', permitirCepNaoEncontrado: 'Aceitar CEP não encontrado',

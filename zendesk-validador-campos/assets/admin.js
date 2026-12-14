@@ -15,7 +15,7 @@
     ['new', 'Novo'], ['open', 'Aberto'], ['pending', 'Pendente'], ['hold', 'Em espera'], ['solved', 'Resolvido']
   ];
   var TIPOS_DE_CAMPO = ['text', 'textarea', 'integer', 'decimal', 'regexp'];
-  var NOMES_TIPO_CAMPO = { text: 'Texto', textarea: 'Multilinha', integer: 'Numérico', decimal: 'Decimal', regexp: 'Regex' };
+  var NOMES_TIPO_CAMPO = { text: 'Texto', textarea: 'Multilinha', integer: 'Numérico', decimal: 'Decimal', regexp: 'Regex', date: 'Data' };
   // Campos que podem entrar nas condições de uma regra de negócio.
   var TIPOS_CONDICAO = ['tagger', 'multiselect', 'checkbox', 'text', 'textarea', 'integer', 'decimal', 'regexp', 'date'];
   var NOMES_TIPO_CONDICAO = { tagger: 'Lista suspensa', multiselect: 'Múltipla escolha', checkbox: 'Caixa de seleção', date: 'Data' };
@@ -122,7 +122,7 @@
           buscarTodos('/api/v2/custom_roles.json', 'custom_roles').catch(function () { return []; })
         ]);
       }).then(function (res) {
-        estado.campos = res[1].filter(function (c) { return c.active && TIPOS_DE_CAMPO.indexOf(c.type) >= 0; }).sort(porNome);
+        estado.campos = res[1].filter(function (c) { return c.active && TIPOS_DE_CAMPO.concat(['date']).indexOf(c.type) >= 0; }).sort(porNome);
         res[1].forEach(function (c) { estado.camposPorId[String(c.id)] = c; });
         res[2].forEach(function (f) { estado.formsTodos[String(f.id)] = f; });
         estado.formularios = res[2].filter(function (f) { return f.active !== false; }).sort(porNome);
@@ -358,6 +358,8 @@
       if (r.minDigitos || r.maxDigitos) extras.push(r.minDigitos === r.maxDigitos ? r.minDigitos + ' dígitos' : (r.minDigitos || 0) + '–' + (r.maxDigitos || '∞') + ' dígitos');
       if (r.bloquearEnchimento === false && r.tipo !== 'solicitante_cliente') extras.push('aceita "-"');
       if (r.somenteProprioAgente) extras.push('só quando é o próprio agente');
+      if (r.validarAntigos) extras.push('bloqueia valor antigo');
+      if (r.tipo === 'data' && r.periodo) extras.push({ futura: 'só data futura', hojeOuFutura: 'hoje ou futura', passada: 'só data passada', hojeOuPassada: 'hoje ou passada' }[r.periodo] || '');
       var PAPEIS = ['Banco: ', 'Agência: ', 'Conta: '];
       var chipsCampos = negocio
         ? '<div class="nome-negocio">' + esc(r.nomeRegra || 'Regra de negócio') + '</div>' +
@@ -369,7 +371,9 @@
           var alerta = faltando.indexOf(id) >= 0;
           return '<span class="chip' + (alerta ? ' alerta' : '') + '" title="' + (alerta ? 'Campo não encontrado ou inativo' : '') + '">' +
             (banco ? PAPEIS[k] || '' : '') + esc(nomes[k]) + (id === V.CAMPO_SOLICITANTE ? '' : ' <span class="id">' + esc(id) + '</span>') + '</span>';
-        }).join('') + (r.campos.length > 8 ? '<span class="chip">+ ' + (r.campos.length - 8) + ' campos</span>' : '');
+        }).join('') + (r.campos.length > 8 ? '<span class="chip">+ ' + (r.campos.length - 8) + ' campos</span>' : '') +
+        ((r.condicoes || []).length ? '<div class="resumo-condicoes">Só valida quando ' +
+          r.condicoes.map(function (c) { return descreverCondicao(c, true); }).join(' <span class="e">' + (r.juncao === 'ou' ? 'ou' : 'e') + '</span> ') + '</div>' : '');
 
       return '<div class="regra' + (r.ativo === false ? ' inativa' : '') + '">' +
         '<label class="toggle" title="' + (r.ativo === false ? 'Ativar' : 'Desativar') + ' regra"><input type="checkbox" data-acao="ativar" data-i="' + i + '"' +
@@ -685,6 +689,11 @@
   // ------------------------------------------------------------ editor: tipo e opções
 
   var CAMPOS_OPCAO = {
+    exigirHttps: { tipo: 'check', rotulo: 'Exigir https:// (link seguro)' },
+    dominios: { tipo: 'listaMinuscula', rotulo: 'Sites aceitos', dica: 'Separe por vírgula. Ex.: correios.com.br, jadlog.com.br  (vazio = qualquer site)' },
+    periodo: { tipo: 'select', rotulo: 'Datas aceitas', opcoes: [['', 'Qualquer data'], ['futura', 'Só datas futuras (depois de hoje)'],
+      ['hojeOuFutura', 'Hoje ou datas futuras'], ['passada', 'Só datas passadas (antes de hoje)'], ['hojeOuPassada', 'Hoje ou datas passadas']] },
+    maxDias: { tipo: 'number', rotulo: 'No máximo quantos dias à frente', dica: 'Vazio = sem limite. Ex.: 90' },
     mascara: { tipo: 'check', rotulo: 'Gravar com máscara (ex.: 01310-100) em vez de só números' },
     permitirNegativo: { tipo: 'check', rotulo: 'Aceitar valores negativos' },
     minimo: { tipo: 'number', rotulo: 'Valor mínimo' },
@@ -727,6 +736,15 @@
     $('bloco-banco').hidden = !banco;
     $('bloco-negocio').hidden = !negocio;
     $('bloco-acao').hidden = !negocio;
+    // Condições: na regra de negócio ficam na etapa 1; na de preenchimento, na etapa 3 ("Só validar quando…").
+    var bc = $('bloco-condicoes');
+    var destino = negocio ? $('bloco-negocio') : $('lugar-condicoes');
+    if (bc.parentNode !== destino) destino.appendChild(bc);
+    $('lugar-condicoes').hidden = negocio || sol;
+    $('rotulo-condicoes').textContent = negocio ? 'Quando bloquear' : 'Só validar quando (condições)';
+    $('dica-condicoes').hidden = negocio;
+    atualizarDicaJuncao();
+    $('validarAntigos').closest('label').hidden = banco || endereco;
     atualizarAcao();
     $('bloco-tipo').hidden = negocio;
     $('interruptores-campo').hidden = sol || negocio;
@@ -971,16 +989,21 @@
     var el = document.querySelector('input[name=juncao]:checked');
     return el && el.value === 'ou' ? 'ou' : 'e';
   }
+  function atualizarDicaJuncao() {
+    var verbo = ehNegocio() ? 'Bloqueia' : 'Valida';
+    $('dica-juncao').textContent = juncaoAtual() === 'ou'
+      ? verbo + ' quando pelo menos uma das condições acontecer.'
+      : verbo + ' quando todas as condições acontecem ao mesmo tempo.';
+    var poucas = !ehNegocio() && estado.condicoes.length < 2;
+    $('dica-juncao').hidden = poucas;
+    document.querySelector('#bloco-condicoes .segmentado').hidden = poucas;
+  }
   todos('input[name=juncao]').forEach(function (el) {
-    el.addEventListener('change', function () {
-      $('dica-juncao').textContent = juncaoAtual() === 'ou'
-        ? 'Bloqueia quando pelo menos uma das condições acontecer.'
-        : 'Bloqueia quando todas as condições acontecem ao mesmo tempo.';
-      renderCondicoes();
-    });
+    el.addEventListener('change', function () { atualizarDicaJuncao(); renderCondicoes(); });
   });
 
   function renderCondicoes() {
+    atualizarDicaJuncao();
     var campos = camposParaCondicao();
     $('condicoes').innerHTML = estado.condicoes.map(function (c, k) {
       var ops = c.campo ? opsPara(c.campo) : [];
@@ -1066,6 +1089,12 @@
       if (k === 'prefixos' && v === undefined) v = ['R'];
       if (o.tipo === 'check') {
         checks += '<label class="interruptor"><input type="checkbox" data-opcao="' + k + '"' + (v ? ' checked' : '') + '><span class="trilho"></span> ' + esc(o.rotulo) + '</label>';
+      } else if (o.tipo === 'select') {
+        // Data nova vem com "só datas futuras" marcado.
+        if (v === undefined && k === 'periodo' && estado.editando < 0) v = 'futura';
+        campos += '<div><label class="rotulo">' + esc(o.rotulo) + '</label><select data-opcao="' + k + '" data-tipo="select">' +
+          o.opcoes.map(function (op) { return '<option value="' + esc(op[0]) + '"' + ((v || '') === op[0] ? ' selected' : '') + '>' + esc(op[1]) + '</option>'; }).join('') +
+          '</select>' + (o.dica ? '<p class="dica">' + esc(o.dica) + '</p>' : '') + '</div>';
       } else {
         var valor = Array.isArray(v) ? v.join(', ') : (v === undefined ? '' : v);
         campos += '<div><label class="rotulo">' + esc(o.rotulo) + '</label>' +
@@ -1148,9 +1177,6 @@
     marcarRadio('acao', regra.acao === 'tag' || regra.acao === 'ambos' ? regra.acao : 'bloquear');
     $('tags').value = (regra.tags || []).join(', ');
     atualizarAcao();
-    $('dica-juncao').textContent = regra.juncao === 'ou'
-      ? 'Bloqueia quando pelo menos uma das condições acontecer.'
-      : 'Bloqueia quando todas as condições acontecem ao mesmo tempo.';
     estado.condicoes = (regra.condicoes || []).map(function (c) {
       return { campo: String(c.campo), op: c.op, valores: (c.valores || []).map(String), busca: '' };
     });
@@ -1170,6 +1196,7 @@
     renderFuncoes((regra.funcoes || []).map(String));
     $('obrigatorio').checked = !!regra.obrigatorio;
     $('soVazio').checked = !!regra.soVazio;
+    $('validarAntigos').checked = !!regra.validarAntigos;
     $('bloquearEnchimento').checked = regra.bloquearEnchimento !== false;
     $('formatar').checked = regra.formatar !== false;
     $('mensagem').value = regra.mensagem || '';
@@ -1198,6 +1225,15 @@
 
   function soVazioLigado() { return $('soVazio').checked && !$('soVazio').closest('label').hidden; }
 
+  function condicoesDoEditor() {
+    return estado.condicoes.filter(function (c) { return c.campo; }).map(function (c) {
+      var especial = c.campo === V.CAMPO_CANAL || c.campo === V.CAMPO_SOLICITANTE;
+      var o = { campo: especial ? c.campo : Number(c.campo), op: c.op };
+      if (precisaValor(c.op)) o.valores = c.valores.slice();
+      return o;
+    });
+  }
+
   function regraDoFormulario() {
     var r = {
       campos: selecionados('lista-campos').map(Number),
@@ -1215,6 +1251,7 @@
       status: todos('#lista-status input:checked').map(function (c) { return c.value; }),
       mensagem: $('mensagem').value.trim()
     };
+    if ($('validarAntigos').checked && !$('validarAntigos').closest('label').hidden) r.validarAntigos = true;
     r.nomes = {};
     r.camposNumericos = [];
     r.campos.forEach(function (id) {
@@ -1228,12 +1265,7 @@
       r.nomeRegra = $('nome-regra').value.trim();
       if (juncaoAtual() === 'ou') r.juncao = 'ou';
       if (acaoAtual() !== 'bloquear') { r.acao = acaoAtual(); r.tags = V.normalizarTags($('tags').value); }
-      r.condicoes = estado.condicoes.filter(function (c) { return c.campo; }).map(function (c) {
-        var especial = c.campo === V.CAMPO_CANAL || c.campo === V.CAMPO_SOLICITANTE;
-        var o = { campo: especial ? c.campo : Number(c.campo), op: c.op };
-        if (precisaValor(c.op)) o.valores = c.valores.slice();
-        return o;
-      });
+      r.condicoes = condicoesDoEditor();
       r.campos = [];
       r.nomes = {};
       r.condicoes.forEach(function (c) {
@@ -1247,8 +1279,19 @@
       r.obrigatorio = undefined;
       r.soVazio = undefined;
       r.bloquearEnchimento = undefined;
+      r.validarAntigos = undefined;
       if (estado.editando >= 0 && estado.regras[estado.editando].ativo === false) r.ativo = false;
       return r;
+    }
+    // Preenchimento: condições opcionais ("só validar quando …").
+    var conds = $('lugar-condicoes').hidden ? [] : condicoesDoEditor();
+    if (conds.length) {
+      r.condicoes = conds;
+      if (juncaoAtual() === 'ou' && conds.length > 1) r.juncao = 'ou';
+      conds.forEach(function (c) {
+        var f = estado.camposPorId[String(c.campo)];
+        if (f) r.nomes[String(c.campo)] = r.nomes[String(c.campo)] || f.title;
+      });
     }
     if (r.tipo === 'endereco_cep') {
       lerGruposEndereco();
@@ -1298,6 +1341,7 @@
       if (v === '') { if (k === 'prefixos') r[k] = []; return; }
       if (el.getAttribute('data-tipo') === 'number') r[k] = Number(v.replace(',', '.'));
       else if (el.getAttribute('data-tipo') === 'lista') r[k] = v.split(',').map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean);
+      else if (el.getAttribute('data-tipo') === 'listaMinuscula') r[k] = v.split(',').map(function (x) { return x.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); }).filter(Boolean);
       else r[k] = v;
     });
     return r;
@@ -1388,6 +1432,11 @@
       var distintos = regra.campos.filter(function (id, k) { return regra.campos.indexOf(id) === k; });
       if (regra.campos.length !== 3 || distintos.length !== 3) { erroEditor('Escolha três campos diferentes para banco, agência e conta.'); return; }
     } else if (!regra.campos.length) { erroEditor('Marque pelo menos um campo.'); return; }
+    // Campo de data do Zendesk só guarda datas: só combina com o tipo Data.
+    var camposData = regra.campos.filter(function (id) { var c = estado.camposPorId[String(id)]; return c && c.type === 'date'; });
+    if (camposData.length && regra.tipo !== 'data' && regra.tipo !== 'dados_bancarios' && regra.tipo !== 'endereco_cep') {
+      erroEditor('O campo "' + estado.camposPorId[String(camposData[0])].title + '" é um campo de data. Use o tipo "Data" para ele.'); return;
+    }
     try {
       V.lerRegras(JSON.stringify([regra]));
     } catch (e) {

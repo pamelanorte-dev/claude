@@ -294,6 +294,54 @@
     return ok(s.toLowerCase());
   }
 
+  // Link (URL): http(s)://dominio.tld/… ; "www.…" ou "dominio.com/…" ganham https:// ao padronizar.
+  function url(v, regra) {
+    var s = v.trim();
+    if (/\s/.test(s)) return erro('O link não pode ter espaços. Cole o link completo do rastreio.');
+    var comProtocolo = /^https?:\/\//i.test(s) ? s : 'https://' + s.replace(/^\/+/, '');
+    var m = comProtocolo.match(/^(https?):\/\/([^\/?#:]+)(:\d+)?([\/?#].*)?$/i);
+    var host = m ? m[2].toLowerCase() : '';
+    var hostOk = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(host);
+    if (!m || !hostOk) return erro('Link inválido. Cole o link completo (ex.: https://rastreio.transportadora.com.br/...).');
+    if (regra.exigirHttps && m[1].toLowerCase() !== 'https') return erro('O link precisa começar com https://.');
+    if (regra.dominios && regra.dominios.length) {
+      var aceito = regra.dominios.some(function (d) {
+        d = String(d).toLowerCase().replace(/^\*?\.?/, '');
+        return host === d || host.slice(-(d.length + 1)) === '.' + d;
+      });
+      if (!aceito) return erro('Link de um site não aceito. Sites aceitos: ' + regra.dominios.join(', ') + '.');
+    }
+    return ok(comProtocolo);
+  }
+
+  // Data: aceita AAAA-MM-DD (campo de data do Zendesk) ou DD/MM/AAAA (campo de texto).
+  //   regra.periodo: 'futura' (depois de hoje), 'hojeOuFutura', 'passada' (antes de hoje), 'hojeOuPassada' ou vazio (qualquer).
+  //   regra.maxDias: no máximo N dias a partir de hoje (para datas futuras).  regra.hoje: só para testes.
+  var NOMES_PERIODO = { futura: 'depois de hoje', hojeOuFutura: 'hoje ou uma data futura', passada: 'antes de hoje', hojeOuPassada: 'hoje ou uma data passada' };
+  function data(v, regra) {
+    var s = v.trim(), a, m, d, iso = false;
+    var x = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (x) { a = +x[1]; m = +x[2]; d = +x[3]; iso = true; }
+    else if ((x = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/))) { d = +x[1]; m = +x[2]; a = +x[3]; }
+    else return erro('Data inválida. Use o formato DD/MM/AAAA.');
+    var dt = new Date(a, m - 1, d);
+    if (dt.getFullYear() !== a || dt.getMonth() !== m - 1 || dt.getDate() !== d) return erro('Data inválida: esse dia não existe.');
+    var h = regra.hoje ? new Date(regra.hoje + 'T00:00:00') : new Date();
+    var hoje = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+    var dias = Math.round((dt - hoje) / 86400000);
+    var p = regra.periodo;
+    var dentro = !p || (p === 'futura' && dias > 0) || (p === 'hojeOuFutura' && dias >= 0) ||
+      (p === 'passada' && dias < 0) || (p === 'hojeOuPassada' && dias <= 0);
+    if (!dentro) {
+      return erro(p === 'futura' || p === 'hojeOuFutura'
+        ? 'A data precisa ser ' + NOMES_PERIODO[p] + '. Data no passado não serve como nova data.'
+        : 'A data precisa ser ' + NOMES_PERIODO[p] + '.');
+    }
+    if (regra.maxDias && dias > Number(regra.maxDias)) return erro('A data está longe demais: no máximo ' + regra.maxDias + ' dias a partir de hoje.');
+    var dd = ('0' + d).slice(-2), mm = ('0' + m).slice(-2);
+    return ok(iso ? s : dd + '/' + mm + '/' + a);
+  }
+
   // Texto livre: só barra valores de enchimento (tratado em validar) e tamanho.
   function texto(v, regra) {
     var s = v.trim();
@@ -322,6 +370,8 @@
     sku_quantidade: skuQuantidade,
     numero: numero,
     email: email,
+    url: url,
+    data: data,
     texto: texto,
     regex: regex,
     // Não valida texto: o app do ticket usa validarSolicitante() com os dados do solicitante.
@@ -634,6 +684,8 @@
     sku_quantidade: { nome: 'SKU e quantidade', exemplo: '123456-1,987654321-2', opcoes: [] },
     numero: { nome: 'Somente números', exemplo: '123456', opcoes: ['minDigitos', 'maxDigitos'] },
     email: { nome: 'E-mail', exemplo: 'cliente@email.com', opcoes: [] },
+    url: { nome: 'Link (URL)', exemplo: 'https://rastreio.transportadora.com.br/123', opcoes: ['exigirHttps', 'dominios'] },
+    data: { nome: 'Data', exemplo: '25/12/2026', opcoes: ['periodo', 'maxDias'] },
     texto: { nome: 'Texto (só bloqueia "-", "n/a"…)', exemplo: 'Qualquer texto', opcoes: ['minCaracteres', 'maxCaracteres'] },
     regex: { nome: 'Expressão regular (avançado)', exemplo: '^[A-Z]{2}\\d{6}$', opcoes: ['padrao', 'flags'] },
     solicitante_cliente: { nome: 'Solicitante deve ser o cliente', exemplo: 'o solicitante está preenchido e é um usuário final, não um agente', opcoes: ['somenteProprioAgente', 'aceitarSemSolicitante', 'mensagemVazio'] },
@@ -708,6 +760,26 @@
       if (r.tipo === 'solicitante_cliente') r.campos = [CAMPO_SOLICITANTE];
       if (r.tipo === 'endereco_cep' && Array.isArray(r.enderecos)) {
         r.campos = r.enderecos.map(function (g) { return g && g.cep; }).filter(Boolean);
+      }
+      if (r.tipo !== 'bloqueio') {
+        // Regras de preenchimento também podem ter condições ("só validar quando …").
+        if (Array.isArray(r.condicoes) && r.condicoes.length) {
+          r.condicoes = r.condicoes.filter(function (c) { return c && c.campo !== undefined && c.campo !== null && c.campo !== ''; });
+          r.condicoes.forEach(function (c, k) {
+            if (OPERADORES.indexOf(c.op) < 0) throw new Error('Regra #' + (i + 1) + ': condição ' + (k + 1) + ' com operador desconhecido.');
+            c.campo = String(c.campo);
+            var soDoSol = ['agente', 'proprio', 'cliente'].indexOf(c.op) >= 0;
+            var serveSol = soDoSol || c.op === 'vazio' || c.op === 'preenchido';
+            if (c.campo === CAMPO_SOLICITANTE ? !serveSol : soDoSol) throw new Error('Regra #' + (i + 1) + ': condição ' + (k + 1) + ' com operador que não serve para esse campo.');
+            c.valores = (c.valores || []).map(String);
+            if ((c.op === 'igual' || c.op === 'diferente' || c.op === 'contem') && !c.valores.length) {
+              throw new Error('Regra #' + (i + 1) + ': escolha o valor da condição ' + (k + 1) + '.');
+            }
+          });
+        }
+        if (!Array.isArray(r.condicoes) || !r.condicoes.length) { delete r.condicoes; delete r.juncao; }
+        else if (r.juncao !== 'ou') delete r.juncao;
+        if (!r.validarAntigos) delete r.validarAntigos;
       }
       if (r.tipo === 'bloqueio') {
         if (!Array.isArray(r.condicoes)) r.condicoes = [];
@@ -822,6 +894,14 @@
         });
         copia.campo = id;
         copia.regraId = chaveRegra(r);
+        if (r.condicoes) {
+          var vistosC = {};
+          copia.camposCondicao = r.condicoes.map(function (c) { return c.campo; }).filter(function (cid) {
+            if (cid === CAMPO_CANAL || cid === CAMPO_SOLICITANTE || vistosC[cid]) return false;
+            vistosC[cid] = true;
+            return true;
+          });
+        }
         copia.nome = (r.nomes && r.nomes[id]) || undefined;
         if (r.camposNumericos && r.camposNumericos.map(String).indexOf(id) >= 0) copia.mascara = false;
         if (r.tipo === 'endereco_cep') {
@@ -902,6 +982,14 @@
       if (regra.minimo !== undefined && regra.minimo !== '' && v < Number(regra.minimo)) v = Number(regra.minimo);
       if (regra.maximo !== undefined && regra.maximo !== '' && v > Number(regra.maximo)) v = Number(regra.maximo);
       lista.push(v.toFixed(2).replace('.', ','));
+    } else if (tipo === 'data') {
+      var h = regra.hoje ? new Date(regra.hoje + 'T00:00:00') : new Date();
+      var desloc = regra.periodo === 'passada' || regra.periodo === 'hojeOuPassada' ? -7 : 7;
+      if (regra.maxDias && desloc > Number(regra.maxDias)) desloc = Number(regra.maxDias);
+      var alvo = new Date(h.getFullYear(), h.getMonth(), h.getDate() + (regra.periodo ? desloc : 0));
+      lista.push(('0' + alvo.getDate()).slice(-2) + '/' + ('0' + (alvo.getMonth() + 1)).slice(-2) + '/' + alvo.getFullYear());
+    } else if (tipo === 'url') {
+      lista.push(regra.dominios && regra.dominios.length ? 'https://' + String(regra.dominios[0]).replace(/^\*?\.?/, '') + '/rastreio/123' : base);
     } else if (tipo === 'percentual') {
       var p = 12.5;
       if (regra.maximo && p > Number(regra.maximo)) p = Number(regra.maximo);

@@ -506,6 +506,47 @@ async function abrir(browser, antes) {
   await end.click('footer [data-acao="fechar"]');
   await end.close();
 
+  // ---- Preenchimento com condições (Acompanhar entrega): Data futura só quando Motivo = Acompanhar entrega.
+  const ent = await abrir(browser, `window.__camposExtras = [
+    { id: 33402016095131, title: 'Motivo - Entrega', type: 'tagger', active: true, custom_field_options: [
+      { name: 'Acompanhar entrega', value: 'ticket_field_categoria_entrega_acompanhar' },
+      { name: 'Problemas durante a entrega', value: 'ticket_field_categoria_entrega_problemas_com_a_entrega' }] },
+    { id: 33462082762011, title: 'Novo prazo de entrega', type: 'date', active: true },
+    { id: 36671382779931, title: 'Link de Rastreamento', type: 'text', active: true }
+  ];`);
+  await ent.waitForSelector('#btn-nova');
+  await ent.click('#btn-nova');
+  await ent.selectOption('#tipo', 'data');
+  await ent.check('#lista-campos input[value="33462082762011"]', { force: true });
+  assert.strictEqual(await ent.inputValue('#opcoes-tipo [data-opcao=periodo]'), 'futura');
+  assert.ok(await ent.isVisible('#bloco-condicoes'));
+  assert.match(await ent.textContent('#rotulo-condicoes'), /Só validar quando/);
+  await ent.click('[data-acao="add-condicao"]');
+  await ent.selectOption('#condicoes select[data-c=campo][data-k="0"]', '33402016095131');
+  await ent.check('#condicoes input[data-c=valor][data-k="0"][value="ticket_field_categoria_entrega_acompanhar"]', { force: true });
+  await ent.click('#lista-status label:has(input[value="hold"]) span');
+  await ent.click('label:has(#validarAntigos) .trilho');
+  await ent.fill('#mensagem', 'A nova data de entrega precisa ser futura.');
+  if (pastaPrints) await ent.screenshot({ path: path.join(pastaPrints, 'admin-entrega.png'), fullPage: true });
+  await ent.click('#btn-salvar-regra');
+  await ent.waitForSelector('#editor', { state: 'hidden' });
+  const salvoEnt = await lerSalvo(ent);
+  assert.strictEqual(salvoEnt[0].tipo, 'data');
+  assert.strictEqual(salvoEnt[0].periodo, 'futura');
+  assert.strictEqual(salvoEnt[0].validarAntigos, true);
+  assert.deepStrictEqual(salvoEnt[0].status, ['hold']);
+  assert.deepStrictEqual(salvoEnt[0].condicoes, [{ campo: 33402016095131, op: 'igual', valores: ['ticket_field_categoria_entrega_acompanhar'] }]);
+  assert.match(await ent.textContent('.regra'), /Só valida quando/);
+  // O app do ticket aceita a regra.
+  assert.strictEqual(lerRegras(JSON.stringify(salvoEnt)).length, 1);
+  // Reabrir mostra a condição.
+  await ent.click('.regra [data-acao="editar"]');
+  assert.strictEqual(await ent.inputValue('#condicoes select[data-c=campo][data-k="0"]'), '33402016095131');
+  await ent.click('#btn-salvar-regra');
+  await ent.waitForSelector('#editor', { state: 'hidden' });
+  assert.deepStrictEqual((await lerSalvo(ent))[0], salvoEnt[0], 'salvar de novo mudou a regra com condição');
+  await ent.close();
+
   await browser.close();
   console.log('OK - tela de admin passou em todos os cenários');
 })().catch((e) => { console.error(e); process.exit(1); });

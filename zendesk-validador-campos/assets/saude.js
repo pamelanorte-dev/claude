@@ -20,7 +20,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var TIPOS_DE_CAMPO_ACEITOS = ['text', 'textarea', 'integer', 'decimal', 'regexp'];
+  var TIPOS_DE_CAMPO_ACEITOS = ['text', 'textarea', 'integer', 'decimal', 'regexp', 'date'];
   var NOMES_TIPO = { tagger: 'Lista suspensa', multiselect: 'Múltipla escolha', checkbox: 'Caixa de seleção',
     date: 'Data', lookup: 'Relacionamento', partialcreditcard: 'Cartão de crédito' };
   var PERDEM_ZERO = ['cep', 'endereco_cep', 'cpf', 'cnpj', 'cpf_cnpj', 'telefone', 'pedido', 'dados_bancarios'];
@@ -64,7 +64,7 @@
       var negocio = r.tipo === 'bloqueio';
 
       // ---- regra de negócio: campos e opções usados nas condições
-      if (negocio) {
+      if (negocio || (r.condicoes || []).length) {
         (r.condicoes || []).forEach(function (cond, k) {
           if (String(cond.campo) === 'canal' || String(cond.campo) === 'solicitante') return;
           var c = campos[s(cond.campo)];
@@ -100,6 +100,7 @@
             return;
           }
           var aceitos = r.tipo === 'dados_bancarios' && ids.indexOf(id) === 0 ? TIPOS_DE_CAMPO_ACEITOS.concat(['tagger']) : TIPOS_DE_CAMPO_ACEITOS;
+          if (r.tipo !== 'data') aceitos = aceitos.filter(function (t) { return t !== 'date'; });
           if (aceitos.indexOf(c.type) < 0) {
             add('erro', i, id, 'Tipo de campo incompatível: ' + nome,
               'O campo agora é "' + (NOMES_TIPO[c.type] || c.type) + '", que o validador não consegue verificar.');

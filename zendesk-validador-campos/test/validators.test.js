@@ -471,3 +471,31 @@ test('tags da regra de negócio', () => {
   assert.throws(() => V.lerRegras(JSON.stringify([Object.assign({ acao: 'tag' }, base)])), /tag/);
   assert.throws(() => V.lerRegras(JSON.stringify([Object.assign({ acao: 'ambos', tags: ['a'] }, base)])), /mensagem/);
 });
+
+test('link (URL)', () => {
+  const r = { tipo: 'url' };
+  assert.deepStrictEqual(validar('https://rastreio.jadlog.com.br/abc?x=1', r), { ok: true, valor: 'https://rastreio.jadlog.com.br/abc?x=1' });
+  assert.deepStrictEqual(validar('www.correios.com.br/rastreio', r), { ok: true, valor: 'https://www.correios.com.br/rastreio' });
+  assert.ok(!validar('ver no sistema', r).ok);
+  assert.ok(!validar('AB123456789BR', r).ok, 'código de rastreio sem link não é link');
+  assert.ok(!validar('http://localhost/x', r).ok);
+  assert.match(validar('http://site.com.br', { tipo: 'url', exigirHttps: true }).erro, /https/);
+  const dom = { tipo: 'url', dominios: ['correios.com.br'] };
+  assert.ok(validar('https://rastreamento.correios.com.br/x', dom).ok);
+  assert.match(validar('https://bit.ly/x', dom).erro, /Sites aceitos: correios.com.br/);
+});
+
+test('data futura', () => {
+  const r = { tipo: 'data', periodo: 'futura', hoje: '2026-12-14' };
+  assert.deepStrictEqual(validar('2026-12-20', r), { ok: true, valor: '2026-12-20' }, 'campo de data do Zendesk fica igual');
+  assert.deepStrictEqual(validar('5/1/2027', r), { ok: true, valor: '05/01/2027' });
+  assert.match(validar('2026-12-14', r).erro, /depois de hoje/);
+  assert.match(validar('10/12/2026', r).erro, /passado não serve/);
+  assert.ok(validar('2026-12-14', Object.assign({}, r, { periodo: 'hojeOuFutura' })).ok);
+  assert.match(validar('31/02/2027', r).erro, /não existe/);
+  assert.match(validar('amanhã', r).erro, /DD\/MM\/AAAA/);
+  assert.match(validar('2027-12-20', Object.assign({}, r, { maxDias: 90 })).erro, /90 dias/);
+  assert.ok(validar('2020-01-01', { tipo: 'data' }).ok, 'sem período aceita qualquer data');
+  const V = require('../assets/validators.js');
+  assert.deepStrictEqual(V.exemploDaRegra(r), ['21/12/2026']);
+});
