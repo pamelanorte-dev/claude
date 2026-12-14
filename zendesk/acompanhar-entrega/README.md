@@ -116,3 +116,16 @@ IDs do sandbox: formulário Entrega `38638811361563`, Motivo - Entrega `38638647
 Ação de resolução CX `38638631412635`, Solução Logística `38638630819995`, Nome do produto `46182353891867`,
 Link de Rastreamento `38638632412699`, Novo prazo de entrega `38638602580891`, Em espera `38638572702235`, Resolvido `38638572705307`.
 No sandbox, o valor de "Acompanhar entrega" é `ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega` (sem `_ocultar`).
+
+## Sandbox: ticket principal via campo (versão reaproveitável)
+
+Em vez do `update_many` + `split`, o número do pai fica gravado num campo do filho e um webhook genérico atualiza o pai.
+
+| Peça | ID | Detalhe |
+|---|---|---|
+| Campo "Ticket principal (conversa paralela)" | `60126025052443` | texto, fora dos formulários |
+| Trigger "Gravar número do ticket principal no ticket filho" | `60126081033755` (inativa, posição 7, depois da tag de conversa paralela) | na criação (via 69), chama `[Ticket] Update` (`01KJDW9X5SGXCXYEKHBTDMZ8WK`) com `{{ticket.external_id \| split: ':' \| last}}` |
+| Webhook "[Ticket] Update Ticket Pai" | `01M9V9VJ40XZF801TR26FWDVNG` | `PUT /api/v2/tickets/{{ticket.ticket_field_60126025052443}}.json` |
+| Trigger de replicar | `60125322149531` (inativa) | condição extra: campo preenchido; ação: webhook acima com `{"ticket":{"comment":...}}` |
+
+Regras para reaproveitar o webhook em outros fluxos: sempre condicionar a "Ticket principal (conversa paralela)" preenchido; para tags usar `additional_tags`/`remove_tags`, nunca `tags`.
