@@ -1,0 +1,54 @@
+ticket,mes_criacao,situacao_na_atribuicao,quem_atribuiu,primeira_atribuicao_UTC,hoje_tem_fila_humano,hoje_tem_fila_bot,atribuicoes_sem_fila_humano
+6693124,dez,sem nenhuma tag de fila,roteamento,2026-12-01 16:13,não,não,2
+6694641,dez,sem nenhuma tag de fila,roteamento,2026-12-01 17:35,sim,não,1
+6698912,dez,sem nenhuma tag de fila,roteamento,2026-12-01 20:25,não,sim,1
+6710108,dez,sem nenhuma tag de fila,roteamento,2026-12-02 14:27,não,sim,1
+6739311,dez,sem nenhuma tag de fila,roteamento,2026-12-03 21:31,não,sim,2
+6738617,dez,só com fila_bot,roteamento,2026-12-03 23:24,não,não,1
+6752068,dez,sem nenhuma tag de fila,roteamento,2026-12-04 15:31,não,sim,1
+6756629,dez,sem nenhuma tag de fila,roteamento,2026-12-04 19:12,sim,não,1
+6758288,dez,sem nenhuma tag de fila,roteamento,2026-12-04 21:42,sim,não,1
+6758287,dez,sem nenhuma tag de fila,roteamento,2026-12-04 21:43,sim,não,2
+6759431,dez,sem nenhuma tag de fila,roteamento,2026-12-04 23:08,sim,não,2
+6758976,dez,só com fila_bot,roteamento,2026-12-04 23:26,não,sim,1
+6759590,dez,só com fila_bot,roteamento,2026-12-04 23:27,não,sim,1
+6770636,dez,sem nenhuma tag de fila,outro usuário,2026-12-06 13:38,sim,não,1
+6773967,dez,sem nenhuma tag de fila,outro usuário,2026-12-06 15:00,sim,não,2
+6774549,dez,sem nenhuma tag de fila,roteamento,2026-12-06 16:10,não,não,1
+6788039,dez,sem nenhuma tag de fila,roteamento,2026-12-07 15:48,não,sim,1
+6793431,dez,sem nenhuma tag de fila,roteamento,2026-12-07 17:37,não,sim,1
+6759731,dez,sem nenhuma tag de fila,roteamento,2026-12-07 17:46,sim,não,1
+6696311,dez,sem nenhuma tag de fila,roteamento,2026-12-07 18:04,não,não,1
+6789663,dez,só com fila_bot,roteamento,2026-12-07 19:24,não,sim,1
+6785265,dez,sem nenhuma tag de fila,roteamento,2026-12-07 19:36,não,não,1
+6752226,dez,sem nenhuma tag de fila,roteamento,2026-12-08 13:39,sim,não,3
+6805244,dez,só com fila_bot,agente pegou,2026-12-08 14:18,não,não,1
+6809506,dez,só com fila_bot,roteamento,2026-12-08 17:37,sim,não,1
+6819826,dez,só com fila_bot,roteamento,2026-12-08 23:24,não,sim,1
+6819827,dez,só com fila_bot,roteamento,2026-12-08 23:24,não,sim,1
+6821493,dez,sem nenhuma tag de fila,roteamento,2026-12-09 12:27,não,não,1
+6825166,dez,sem nenhuma tag de fila,roteamento,2026-12-09 13:08,não,não,1
+6832410,dez,sem nenhuma tag de fila,roteamento,2026-12-09 18:14,sim,não,1
+6833415,dez,sem nenhuma tag de fila,agente pegou,2026-12-09 18:26,sim,não,1
+6833309,dez,só com fila_bot,outro usuário,2026-12-09 18:45,não,sim,1
+6833386,dez,sem nenhuma tag de fila,agente pegou,2026-12-09 19:24,sim,não,1
+6829636,dez,só com fila_bot,roteamento,2026-12-09 19:26,não,sim,1
+6846490,dez,sem nenhuma tag de fila,roteamento,2026-12-10 17:31,sim,não,1
+6846517,dez,sem nenhuma tag de fila,roteamento,2026-12-10 17:53,sim,não,1
+6809234,dez,sem nenhuma tag de fila,roteamento,2026-12-10 18:36,não,não,1
+6849812,dez,sem nenhuma tag de fila,agente pegou,2026-12-10 18:54,sim,não,1
+6848732,dez,sem nenhuma tag de fila,outro usuário,2026-12-10 19:04,não,não,1
+6848526,dez,só com fila_bot,roteamento,2026-12-10 19:24,não,sim,1
+6777068,dez,sem nenhuma tag de fila,agente pegou,2026-12-10 21:06,sim,não,1
+6854668,dez,sem nenhuma tag de fila,roteamento,2026-12-10 23:11,não,sim,1
+6854038,dez,sem nenhuma tag de fila,roteamento,2026-12-10 23:15,sim,não,1
+6852461,dez,só com fila_bot,roteamento,2026-12-10 23:24,não,sim,1
+6854798,dez,só com fila_bot,roteamento,2026-12-10 23:26,não,sim,1
+6854728,dez,só com fila_bot,roteamento,2026-12-10 23:27,não,sim,1
+6857254,dez,sem nenhuma tag de fila,roteamento,2026-12-11 11:28,sim,não,1
+6857917,dez,sem nenhuma tag de fila,roteamento,2026-12-11 12:52,não,sim,1
+6860805,dez,sem nenhuma tag de fila,roteamento,2026-12-11 15:58,não,não,3
+6862976,dez,sem nenhuma tag de fila,roteamento,2026-12-11 16:10,sim,não,2
+6864146,dez,sem nenhuma tag de fila,roteamento,2026-12-11 17:21,sim,não,1
+6865520,dez,sem nenhuma tag de fila,outro usuário,2026-12-11 18:03,sim,não,2
+6872381,dez,sem nenhuma tag de fila,agente pegou,2026-12-11 23:24,sim,não,1
