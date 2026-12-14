@@ -87,3 +87,15 @@ Proteções na trigger:
 | 7 | Filho com solicitante = operador | Resolve e replica, mas não envia e-mail |
 
 Criar as triggers **inativas** (`"active": false` já está nos arquivos), reposicionar e só então ativar.
+
+## Status no Zendesk (14/12/2026)
+
+Triggers criadas **inativas** na categoria "Atribuição | CX", depois da `48163849178267` (posição 28):
+
+| Posição | ID | Trigger |
+|---|---|---|
+| 35 | `60100958454555` | Replicar comentário interno no ticket principal: **sem a ação de webhook** (falta criar o webhook) |
+| 36 | `60100970915227` | Rastreio desatualizado > E-mail ao cliente |
+| 37 | `60100980216859` | Em espera vira Resolvido |
+
+As regras do Condicionais Avançadas ficam com a Pamela (`condicionais_avancadas_regras.json` é só sugestão).
