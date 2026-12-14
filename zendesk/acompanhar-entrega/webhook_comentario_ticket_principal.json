@@ -1,0 +1,16 @@
+{
+  "webhook": {
+    "name": "[Ticket] Comentário interno no ticket principal da conversa paralela",
+    "description": "Grava comentário interno no ticket principal (pai) a partir do ticket filho de conversa paralela. O id do pai é extraído do external_id do filho (zen:side_conversation:<uuid>:ticket:<id_pai>).",
+    "endpoint": "https://madeiramadeiracxhelp.zendesk.com/api/v2/tickets/update_many.json",
+    "http_method": "PUT",
+    "request_format": "json",
+    "status": "active",
+    "subscriptions": ["conditional_ticket_events"],
+    "authentication": {
+      "type": "basic_auth",
+      "add_position": "header",
+      "data": { "username": "PREENCHER_NO_ADMIN_CENTER/token", "password": "PREENCHER_NO_ADMIN_CENTER" }
+    }
+  }
+}

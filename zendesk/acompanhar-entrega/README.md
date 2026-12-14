@@ -1,0 +1,89 @@
+# Alteração formulário – Acompanhar entrega
+
+Implementação das Regras 1, 2 e 3 no formulário **Entrega** (`33401961931675`).
+Todos os IDs abaixo foram conferidos na instância `madeiramadeiracxhelp` em 14/12/2026.
+
+## IDs usados
+
+| Item | ID / valor |
+|---|---|
+| Formulário Entrega | `33401961931675` |
+| Motivo - Entrega | `33402016095131` = `ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar` (Acompanhar entrega) |
+| Submotivo - Acompanhar Entrega | `33869921002779` = `ticket_field_informacao_sobre_andamento_entrega_meu_link_de_rastreio_está_desatualizado` |
+| Ação de resolução CX | `34678250801435` |
+| Solução Logística | `33462090627099` |
+| Nome do produto | `47175377562139` |
+| Link de Rastreamento | `36671382779931` |
+| Novo prazo de entrega (data) | `33462082762011` |
+| Status Em espera / Resolvido | `30345781242779` / `30345808950683` |
+| Tag do ticket filho | `conversa_paralela_ticket_filho` (trigger `33955511693851`, via 69) |
+| Comentário interno que já existe | trigger `48163849178267` (posição 28) |
+
+## Regra 1 – Ocultar campos
+
+Feita no app **Condicionais Avançadas** (`condicionais_avancadas_regras.json`, regra `r_ae_ocultar`):
+oculta *Ação de resolução CX* e *Solução Logística* quando Motivo = Acompanhar entrega, com `clearOnHide`.
+
+**Atenção – obrigatoriedade nativa:** hoje *Ação de resolução CX* é filho nativo do campo **Tipo**
+(incidente/problema) e é **obrigatório em Em espera**. Esconder pelo app não tira essa
+obrigatoriedade nativa, então o operador ficaria travado ao enviar Em espera. É preciso:
+
+1. No formulário Entrega › Condições de agente, tirar o "obrigatório em Em espera" de
+   *Ação de resolução CX* nas condições Tipo = Incidente e Tipo = Problema.
+2. Recriar essa obrigatoriedade no Condicionais Avançadas (`type: required`, `statuses: ["hold"]`)
+   para os demais motivos (Alterar endereço / Problemas durante a entrega).
+
+O `clearOnHide` também evita que um valor "Transferir para Logística" já preenchido dispare
+a trigger `37972402571675` (escala para N2 Transportadora).
+
+## Regra 2 – Resolução automática da conversa paralela
+
+Três triggers, **nesta ordem**, logo depois da `48163849178267` (posição 28):
+
+| Ordem | Arquivo | O que faz |
+|---|---|---|
+| 29 | `trigger_regra2a_replicar_comentario.json` | Replica no ticket principal o comentário interno do filho (só quando o filho recebeu o comentário, tag `comentario_interno_link_rastreio`) |
+| 30 | `trigger_regra3_email_rastreio_desatualizado.json` | Regra 3 (e-mail) |
+| 31 | `trigger_regra2b_resolver_conversa_paralela.json` | Muda o filho de Em espera para Resolvido |
+
+A trigger que resolve precisa ser a última: as outras têm a condição "status = Em espera".
+
+**Como achamos o ticket principal:** o filho de conversa paralela tem
+`external_id = zen:side_conversation:<uuid>:ticket:<id_do_pai>` (conferido em 6 tickets recentes).
+O webhook novo (`webhook_comentario_ticket_principal.json`) chama
+`PUT /api/v2/tickets/update_many.json` e o corpo usa Liquid
+`{{ticket.external_id | split: ':' | last}}` para pegar o id do pai. O campo "Ticket conversa
+paralela" (`43506166741403`) não está no formulário Entrega e vem vazio, por isso não foi usado.
+O webhook precisa ser criado no Admin Center com a mesma credencial do webhook
+`[Ticket] Update` (`01JTNG6RPX50MBY1B4BTNTDBYT`); depois troque `<ID_DO_WEBHOOK_NOVO>` na trigger 2a.
+
+## Regra 3 – E-mail ao cliente
+
+| Variável | Placeholder |
+|---|---|
+| `{{nome_cliente}}` | `{{ticket.requester.first_name}}` |
+| `{{nome_produto}}` | `{{ticket.ticket_field_47175377562139}}` |
+| `{{previsao_entrega}}` | `{{ticket.ticket_field_33462082762011 \| date: "%d/%m/%Y"}}` |
+| `{{link_rastreio}}` | `{{ticket.ticket_field_36671382779931}}` |
+
+Proteções na trigger:
+- `requester_role = end_user`: o filho nasce com o operador como solicitante e só passa a ser o
+  cliente quando o Nexus vincula o pedido. Sem essa condição o e-mail iria para o operador.
+- *Link de Rastreamento* e *Novo prazo de entrega* precisam estar preenchidos
+  (critério "todas as variáveis preenchidas"). Hoje esses dois campos estão **vazios em todos**
+  os tickets recentes com esse submotivo, por isso a regra `r_ae_rastreio_obrig` do
+  Condicionais Avançadas os torna obrigatórios em Em espera.
+
+## Plano de teste (sandbox ou tickets de teste)
+
+| # | Cenário | Esperado |
+|---|---|---|
+| 1 | Form Entrega, Motivo = Acompanhar entrega | Ação de resolução CX e Solução Logística somem; Em espera salva sem pedir Ação |
+| 2 | Motivo = Problemas durante a entrega | Campos aparecem e Ação continua obrigatória em Em espera |
+| 3 | Filho, Acompanhar entrega, Submotivo = Quero a nota fiscal, Em espera | Filho → Resolvido; sem comentário replicado; sem e-mail |
+| 4 | Filho, Acompanhar entrega, Rastreio desatualizado, campos preenchidos, Em espera | Comentário no filho e no pai; e-mail ao cliente com 4 variáveis; filho → Resolvido |
+| 5 | Mesmo do 4 sem link/previsão | App bloqueia o envio em Em espera |
+| 6 | Ticket principal (sem tag de filho), Rastreio desatualizado, Em espera | Continua Em espera; só o comentário que já existe; sem e-mail |
+| 7 | Filho com solicitante = operador | Resolve e replica, mas não envia e-mail |
+
+Criar as triggers **inativas** (`"active": false` já está nos arquivos), reposicionar e só então ativar.

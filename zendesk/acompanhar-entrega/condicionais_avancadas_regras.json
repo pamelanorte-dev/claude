@@ -1,0 +1,29 @@
+[
+  {
+    "id": "r_ae_ocultar",
+    "name": "Acompanhar entrega · Ocultar Ação de resolução CX e Solução Logística",
+    "enabled": true,
+    "notes": "Regra 1 - Alteração formulário Acompanhar entrega",
+    "formIds": [33401961931675],
+    "audience": { "roles": [], "groups": [], "match": "any" },
+    "naming": { "context": "", "target": "", "variant": "" },
+    "conditions": [
+      { "field": "custom_field_33402016095131", "op": "in", "values": ["ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar"] }
+    ],
+    "action": { "type": "visibility", "mode": "hide", "fields": ["custom_field_34678250801435", "custom_field_33462090627099"], "clearOnHide": true }
+  },
+  {
+    "id": "r_ae_rastreio_obrig",
+    "name": "Acompanhar entrega · Rastreio desatualizado · Link e previsão obrigatórios em espera",
+    "enabled": true,
+    "notes": "Regra 3 - garante as variáveis do e-mail ao cliente",
+    "formIds": [33401961931675],
+    "audience": { "roles": [], "groups": [], "match": "any" },
+    "naming": { "context": "", "target": "", "variant": "" },
+    "conditions": [
+      { "field": "custom_field_33402016095131", "op": "in", "values": ["ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar"] },
+      { "field": "custom_field_33869921002779", "op": "in", "values": ["ticket_field_informacao_sobre_andamento_entrega_meu_link_de_rastreio_está_desatualizado"] }
+    ],
+    "action": { "type": "required", "fields": ["custom_field_36671382779931", "custom_field_33462082762011", "custom_field_47175377562139"], "statuses": ["hold"], "message": "Preencha Link de Rastreamento, Novo prazo de entrega e Nome do produto: eles vão no e-mail enviado ao cliente." }
+  }
+]

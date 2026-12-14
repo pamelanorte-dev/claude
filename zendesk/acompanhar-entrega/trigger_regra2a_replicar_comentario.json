@@ -1,0 +1,30 @@
+{
+  "trigger": {
+    "title": "[Conversa Paralela] Acompanhar entrega > Replicar comentário interno no ticket principal",
+    "description": "Regra 2 (item 3). Ticket filho de conversa paralela, Motivo - Entrega = Acompanhar entrega, enviado como Em espera e que recebeu o comentário interno da trigger 48163849178267: replica o mesmo comentário no ticket principal. Deve ficar ANTES da trigger que resolve o ticket e DEPOIS da 48163849178267.",
+    "active": false,
+    "category_id": "33347354790939",
+    "conditions": {
+      "all": [
+        { "field": "update_type", "operator": "is", "value": "Change" },
+        { "field": "ticket_form_id", "operator": "is", "value": "33401961931675" },
+        { "field": "current_tags", "operator": "includes", "value": "conversa_paralela_ticket_filho" },
+        { "field": "custom_fields_33402016095131", "operator": "is", "value": "ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar" },
+        { "field": "custom_status_id", "operator": "is", "value": "30345781242779" },
+        { "field": "current_tags", "operator": "includes", "value": "comentario_interno_link_rastreio" },
+        { "field": "current_tags", "operator": "not_includes", "value": "cp_acompanhar_entrega_comentario_replicado" }
+      ],
+      "any": []
+    },
+    "actions": [
+      { "field": "current_tags", "value": "cp_acompanhar_entrega_comentario_replicado" },
+      {
+        "field": "notification_webhook",
+        "value": [
+          "<ID_DO_WEBHOOK_NOVO>",
+          "{\n  \"tickets\": [\n    {\n      \"id\": {{ticket.external_id | split: ':' | last}},\n      \"comment\": {\n        \"public\": false,\n        \"body\": \"Comentário replicado da conversa paralela #{{ticket.id}}:\\n\\nAtendente:\\n\\nValide se a entrega está dentro ou fora do prazo!\\n\\n🚨 Fora do prazo + rastreio desatualizado:\\nUtilize o motivo “Minha entrega está atrasada” para direcionamento à transportadora.\\n\\n✅ Dentro do prazo + rastreio sem atualização:\\nUtilize a macro “Meu link de rastreio está desatualizado::Opção 1” e finalize o ticket como resolvido.\"\n      }\n    }\n  ]\n}"
+        ]
+      }
+    ]
+  }
+}

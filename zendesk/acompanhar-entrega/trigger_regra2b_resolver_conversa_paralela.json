@@ -1,0 +1,23 @@
+{
+  "trigger": {
+    "title": "[Conversa Paralela] Acompanhar entrega > Em espera vira Resolvido",
+    "description": "Regra 2 (item 1). Ticket filho de conversa paralela com Motivo - Entrega = Acompanhar entrega enviado como Em espera: muda para Resolvido. Deve ser a ÚLTIMA das três (depois da 48163849178267, da replicação do comentário e do e-mail), porque as outras dependem do status Em espera.",
+    "active": false,
+    "category_id": "33347354790939",
+    "conditions": {
+      "all": [
+        { "field": "update_type", "operator": "is", "value": "Change" },
+        { "field": "ticket_form_id", "operator": "is", "value": "33401961931675" },
+        { "field": "current_tags", "operator": "includes", "value": "conversa_paralela_ticket_filho" },
+        { "field": "custom_fields_33402016095131", "operator": "is", "value": "ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar" },
+        { "field": "custom_status_id", "operator": "is", "value": "30345781242779" },
+        { "field": "current_tags", "operator": "not_includes", "value": "cp_acompanhar_entrega_resolvido_auto" }
+      ],
+      "any": []
+    },
+    "actions": [
+      { "field": "custom_status_id", "value": "30345808950683" },
+      { "field": "current_tags", "value": "cp_acompanhar_entrega_resolvido_auto" }
+    ]
+  }
+}
