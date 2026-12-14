@@ -129,3 +129,10 @@ Em vez do `update_many` + `split`, o número do pai fica gravado num campo do fi
 | Trigger de replicar | `60125322149531` (inativa) | condição extra: campo preenchido; ação: webhook acima com `{"ticket":{"comment":...}}` |
 
 Regras para reaproveitar o webhook em outros fluxos: sempre condicionar a "Ticket principal (conversa paralela)" preenchido; para tags usar `additional_tags`/`remove_tags`, nunca `tags`.
+
+### Lições do teste no sandbox (ticket 100180, pai 100179)
+
+- `{{ticket.external_id | split: ':' | last}}` funciona: o webhook enviou `100179`.
+- O campo **tem que ser gravado na criação do filho**. Gravando no mesmo envio do Em espera, o webhook chega com o filho já Resolvido e o Zendesk recusa (422: campos obrigatórios para resolver, como "Descrição da reclamação" e "Tipo de venda").
+- Comentário sozinho é aceito mesmo em ticket resolvido; mudança de campo não. Vale para o pai também: quem reaproveitar o webhook "[Ticket] Update Ticket Pai" para mudar campos do pai precisa considerar isso.
+- A trigger de preencher agora coloca a tag `cp_ticket_principal_solicitado` na primeira tentativa, para nunca repetir a chamada.
