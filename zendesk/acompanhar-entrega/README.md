@@ -147,3 +147,18 @@ Regras para reaproveitar o webhook em outros fluxos: sempre condicionar a "Ticke
 | Trigger de replicar | `60100958454555` | **inativa**; agora com a condição do campo preenchido e a ação do webhook acima |
 
 Credencial do webhook de produção: não foi possível confirmar pela API (o teste de webhook do Zendesk não usa a credencial salva). Conferir no primeiro ticket real: se a replicação falhar com 401, a credencial é a do sandbox.
+
+## Sandbox: disparo pela tag do validador (14/12/2026)
+
+O app Gerenciador de Campos bloqueia Em espera em Acompanhar entrega e coloca a tag
+`app_validador_acompanhar_entrega_enviar_em_espera`. As triggers abaixo passaram a disparar com
+**Em espera OU essa tag** (bloco "qualquer"), para funcionar com e sem o bloqueio do app:
+
+| Trigger | ID | Mudança |
+|---|---|---|
+| Comentário interno (existente) | `48158532048283` | status Em espera → Em espera ou tag |
+| Replicar no pai | `60125322149531` | idem |
+| E-mail ao cliente | `60125322249499` | idem |
+| Resolver | `60125311566491` | idem + **remove a tag** (senão, resposta do cliente ao e-mail seria resolvida de novo na hora) |
+
+Produção ainda está na versão só com Em espera.
