@@ -6,21 +6,69 @@
     "category_id": "33347354790939",
     "conditions": {
       "all": [
-        { "field": "update_type", "operator": "is", "value": "Change" },
-        { "field": "ticket_form_id", "operator": "is", "value": "33401961931675" },
-        { "field": "current_tags", "operator": "includes", "value": "conversa_paralela_ticket_filho" },
-        { "field": "custom_fields_33402016095131", "operator": "is", "value": "ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar" },
-        { "field": "custom_fields_33869921002779", "operator": "is", "value": "ticket_field_informacao_sobre_andamento_entrega_meu_link_de_rastreio_está_desatualizado" },
-        { "field": "custom_status_id", "operator": "is", "value": "30345781242779" },
-        { "field": "requester_role", "operator": "is", "value": "end_user" },
-        { "field": "custom_fields_36671382779931", "operator": "present", "value": "" },
-        { "field": "custom_fields_33462082762011", "operator": "present", "value": "" },
-        { "field": "current_tags", "operator": "not_includes", "value": "cp_acompanhar_entrega_email_rastreio_enviado" }
+        {
+          "field": "update_type",
+          "operator": "is",
+          "value": "Change"
+        },
+        {
+          "field": "ticket_form_id",
+          "operator": "is",
+          "value": "33401961931675"
+        },
+        {
+          "field": "current_tags",
+          "operator": "includes",
+          "value": "conversa_paralela_ticket_filho"
+        },
+        {
+          "field": "custom_fields_33402016095131",
+          "operator": "is",
+          "value": "ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar"
+        },
+        {
+          "field": "custom_fields_33869921002779",
+          "operator": "is",
+          "value": "ticket_field_informacao_sobre_andamento_entrega_meu_link_de_rastreio_está_desatualizado"
+        },
+        {
+          "field": "custom_status_id",
+          "operator": "is",
+          "value": "30345781242779"
+        },
+        {
+          "field": "requester_role",
+          "operator": "is",
+          "value": "end_user"
+        },
+        {
+          "field": "custom_fields_36671382779931",
+          "operator": "present",
+          "value": ""
+        },
+        {
+          "field": "custom_fields_33462082762011",
+          "operator": "present",
+          "value": ""
+        },
+        {
+          "field": "custom_fields_47175377562139",
+          "operator": "present",
+          "value": ""
+        },
+        {
+          "field": "current_tags",
+          "operator": "not_includes",
+          "value": "cp_acompanhar_entrega_email_rastreio_enviado"
+        }
       ],
       "any": []
     },
     "actions": [
-      { "field": "current_tags", "value": "cp_acompanhar_entrega_email_rastreio_enviado" },
+      {
+        "field": "current_tags",
+        "value": "cp_acompanhar_entrega_email_rastreio_enviado"
+      },
       {
         "field": "notification_user",
         "value": [

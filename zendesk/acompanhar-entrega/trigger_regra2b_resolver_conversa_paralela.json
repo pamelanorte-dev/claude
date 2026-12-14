@@ -6,18 +6,43 @@
     "category_id": "33347354790939",
     "conditions": {
       "all": [
-        { "field": "update_type", "operator": "is", "value": "Change" },
-        { "field": "ticket_form_id", "operator": "is", "value": "33401961931675" },
-        { "field": "current_tags", "operator": "includes", "value": "conversa_paralela_ticket_filho" },
-        { "field": "custom_fields_33402016095131", "operator": "is", "value": "ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar" },
-        { "field": "custom_status_id", "operator": "is", "value": "30345781242779" },
-        { "field": "current_tags", "operator": "not_includes", "value": "cp_acompanhar_entrega_resolvido_auto" }
+        {
+          "field": "update_type",
+          "operator": "is",
+          "value": "Change"
+        },
+        {
+          "field": "ticket_form_id",
+          "operator": "is",
+          "value": "33401961931675"
+        },
+        {
+          "field": "current_tags",
+          "operator": "includes",
+          "value": "conversa_paralela_ticket_filho"
+        },
+        {
+          "field": "custom_fields_33402016095131",
+          "operator": "is",
+          "value": "ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega_ocultar"
+        },
+        {
+          "field": "custom_status_id",
+          "operator": "is",
+          "value": "30345781242779"
+        }
       ],
       "any": []
     },
     "actions": [
-      { "field": "custom_status_id", "value": "30345808950683" },
-      { "field": "current_tags", "value": "cp_acompanhar_entrega_resolvido_auto" }
+      {
+        "field": "custom_status_id",
+        "value": "30345808950683"
+      },
+      {
+        "field": "current_tags",
+        "value": "cp_acompanhar_entrega_resolvido_auto"
+      }
     ]
   }
 }
