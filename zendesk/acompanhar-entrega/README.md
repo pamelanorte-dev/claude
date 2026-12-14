@@ -101,3 +101,18 @@ Triggers criadas **inativas** na categoria "Atribuição | CX", depois da `48163
 | 37 | `60100980216859` | Em espera vira Resolvido |
 
 As regras do Condicionais Avançadas ficam com a Pamela (`condicionais_avancadas_regras.json` é só sugestão).
+
+## Sandbox (`madeiramadeiracxhelp1751630935`)
+
+Mesmas triggers, **inativas**, na categoria "Atribuição | CX", depois da `48158532048283` (comentário, posição 22):
+
+| Posição | ID | Trigger |
+|---|---|---|
+| 23 | `60125322149531` | Replicar comentário interno no ticket principal: **sem a ação de webhook** |
+| 24 | `60125322249499` | Rastreio desatualizado > E-mail ao cliente |
+| 25 | `60125311566491` | Em espera vira Resolvido |
+
+IDs do sandbox: formulário Entrega `38638811361563`, Motivo - Entrega `38638647669659`, Submotivo `38638591100571`,
+Ação de resolução CX `38638631412635`, Solução Logística `38638630819995`, Nome do produto `46182353891867`,
+Link de Rastreamento `38638632412699`, Novo prazo de entrega `38638602580891`, Em espera `38638572702235`, Resolvido `38638572705307`.
+No sandbox, o valor de "Acompanhar entrega" é `ticket_field_categoria_entrega_informacoes_sobre_o_andamento_da_entrega` (sem `_ocultar`).
