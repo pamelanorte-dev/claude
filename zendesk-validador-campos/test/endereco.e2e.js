@@ -163,7 +163,7 @@ const regras = [{
   await page.waitForTimeout(1800);
   assert.match(await page.textContent('#app'), /CEP não encontrado/);
   let r = await salvar();
-  assert.ok(!r.ok && /CEP não encontrado/.test(r.msg), r.msg);
+  assert.ok(!r.ok && /CEP não encontrado/.test(r.msg), r.msg + ' | ' + await page.textContent('#app'));
 
   // 4) API fora do ar: não trava o agente.
   await mudar(CEP, '88888-888');

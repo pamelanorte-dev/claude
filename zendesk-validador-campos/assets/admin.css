@@ -379,3 +379,14 @@ button.cartao.clicavel:hover { border-color: var(--azul); }
 .linha-publicacao.pendente { border-color: var(--laranja); background: #fff8ec; }
 .alertas-regra { margin-top: 14px; }
 #opt-retencao { width: auto; display: inline-block; padding: 2px 6px; margin: 0 4px; }
+.linha-publicacao.agendada { border-color: var(--azul); background: #eef5ff; align-items: flex-start; }
+.linha-publicacao.agendada .dica { margin-top: 8px; }
+.vista-agendamento { display: flex; width: fit-content; flex-wrap: wrap; margin-top: 10px; }
+.vista-agendamento button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; font: inherit; font-size: 13px; color: var(--suave); cursor: pointer; }
+.vista-agendamento button.ativo { background: #fff; color: var(--texto); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+.botoes-agendamento { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+details.agendar { margin: -6px 0 14px; font-size: 13px; }
+details.agendar summary { cursor: pointer; color: var(--azul); }
+.linha-agendar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.linha-agendar input { padding: 6px 8px; border: 1px solid var(--borda); border-radius: 6px; font: inherit; }
+@media (max-width: 700px) { .linha-publicacao.agendada { flex-direction: column; } .botoes-agendamento { flex-direction: row; } }

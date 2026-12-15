@@ -293,6 +293,69 @@ window.ZAFClient = { init: function () { return {
   await page.waitForSelector('.tabela.log');
   assert.ok(!/Pamela Admin/.test(await page.textContent('.tabela.log')), 'auditoria não entra no Log');
 
+  // ---- Agendar alterações: rascunho separado, que entra em vigor no horário marcado.
+  await page.click('#abas [data-aba="regras"]');
+  const regrasEmVigor = await page.evaluate(() => window.__instalacao.settings.regras);
+  const versaoAntes = await page.evaluate(() => window.__instalacao.settings.versao_regras);
+  const pubAntes = await page.evaluate(() => window.__registros.filter((r) => r.external_id === 'validador_publicacao')[0].custom_object_fields.ts);
+  await page.click('details.agendar summary');
+  const daqui2h = new Date(Date.now() + 2 * 3600 * 1000);
+  const local = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  await page.fill('#agendar-para', local(daqui2h));
+  await page.click('[data-acao="agendar"]');
+  await page.waitForSelector('.linha-publicacao.agendada');
+  let s = await page.evaluate(() => window.__instalacao.settings);
+  assert.strictEqual(s.regras_agendadas, regrasEmVigor, 'começa como cópia das regras em vigor');
+  const ag = JSON.parse(s.agendamento);
+  assert.strictEqual(ag.por, 'Pamela Admin');
+  assert.ok(Math.abs(ag.para - daqui2h.getTime() / 1000) < 61);
+  assert.strictEqual(await page.evaluate(() => window.__registros.filter((r) => r.external_id === 'validador_publicacao')[0].custom_object_fields.ts), ag.para);
+  assert.match(await page.textContent('.vista-agendamento .ativo'), /Agendadas/);
+  // Editar nas agendadas não mexe nas regras em vigor.
+  await page.click('.regra:nth-child(2) [data-acao="editar"]');
+  await page.fill('#mensagem', 'Mensagem nova agendada');
+  await page.click('#btn-salvar-regra');
+  await page.waitForSelector('text=Regra salva');
+  s = await page.evaluate(() => window.__instalacao.settings);
+  assert.strictEqual(s.regras, regrasEmVigor);
+  assert.strictEqual(s.versao_regras, versaoAntes);
+  assert.match(s.regras_agendadas, /Mensagem nova agendada/);
+  await shot('monitor-agendamento.png');
+  // Trocar de vista mostra as regras em vigor.
+  await page.click('[data-acao="vista-vigor"]');
+  await page.waitForFunction(() => /Em vigor/.test(document.querySelector('.vista-agendamento .ativo').textContent));
+  await page.click('.regra:nth-child(2) [data-acao="editar"]');
+  assert.notStrictEqual(await page.inputValue('#mensagem'), 'Mensagem nova agendada');
+  await page.keyboard.press('Escape');
+  // Cancelar (2 cliques) descarta o rascunho e devolve a publicação anterior.
+  await page.click('[data-acao="cancelar-agendamento"]');
+  await page.click('[data-acao="cancelar-agendamento"]');
+  await page.waitForSelector('text=Agendamento cancelado');
+  s = await page.evaluate(() => window.__instalacao.settings);
+  assert.strictEqual(s.regras_agendadas, '');
+  assert.strictEqual(s.agendamento, '');
+  assert.strictEqual(s.regras, regrasEmVigor);
+  assert.strictEqual(await page.evaluate(() => window.__registros.filter((r) => r.external_id === 'validador_publicacao')[0].custom_object_fields.ts), pubAntes);
+  // Agendar de novo e aplicar agora.
+  await page.click('details.agendar summary');
+  await page.fill('#agendar-para', local(daqui2h));
+  await page.click('[data-acao="agendar"]');
+  await page.waitForSelector('.linha-publicacao.agendada');
+  await page.click('.regra:nth-child(2) [data-acao="editar"]');
+  await page.fill('#mensagem', 'Aplicada antes da hora');
+  await page.click('#btn-salvar-regra');
+  await page.waitForSelector('text=Regra salva');
+  await page.click('[data-acao="aplicar-agendamento"]');
+  await page.waitForSelector('text=Alterações aplicadas');
+  s = await page.evaluate(() => window.__instalacao.settings);
+  assert.match(s.regras, /Aplicada antes da hora/);
+  assert.strictEqual(s.agendamento, '');
+  assert.strictEqual(await page.evaluate(() => window.__registros.filter((r) => r.external_id === 'validador_publicacao')[0].custom_object_fields.ts), Number(s.versao_regras));
+  await page.click('#abas [data-aba="auditoria"]');
+  await page.selectOption('#aud-acao', '');
+  await page.waitForFunction(() => /Aplicadas antes do horário/.test(document.body.innerText));
+  assert.match(await page.textContent('.tabela.auditoria'), /nas alterações agendadas/);
+
   // ---- Pausar não apaga nada.
   await page.click('#abas [data-aba="painel"]');
   await page.click('[data-acao="pausar-log"]');
@@ -301,6 +364,24 @@ window.ZAFClient = { init: function () { return {
   assert.ok(!(await page.evaluate(() => window.__chamadas)).some((c) => /^DELETE/.test(c)));
 
   assert.deepStrictEqual(errosPagina, []);
+
+  // ---- Horário do agendamento passou: ao abrir a tela, as agendadas viram as regras em vigor.
+  const p2 = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await p2.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  await p2.addInitScript(mock);
+  await p2.addInitScript(() => {
+    window.__objetoExiste = true;
+    window.__instalacao.settings.log = JSON.stringify({ ativo: true, objeto: 'validador_log' });
+    window.__instalacao.settings.regras_agendadas = '[{"id":"z1","tipo":"pedido","campos":[33669974881435],"mensagem":"Vinda do agendamento"}]';
+    window.__instalacao.settings.agendamento = JSON.stringify({ para: 1700000000, por: 'Pamela Admin' });
+  });
+  await p2.goto('file://' + path.join(assets, 'admin.html'));
+  await p2.waitForSelector('.regra');
+  s = await p2.evaluate(() => window.__instalacao.settings);
+  assert.match(s.regras, /Vinda do agendamento/);
+  assert.strictEqual(s.versao_regras, '1700000000');
+  assert.strictEqual(s.agendamento, '');
+  assert.strictEqual(await p2.$('.linha-publicacao.agendada'), null);
   await browser.close();
   console.log('OK - painel, agentes, log e inconsistências passaram');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -173,6 +173,82 @@ const regras = [
   assert.strictEqual((await alertas()).length, 2, 'nenhum alerta novo');
 
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
+
+  // ---- Publicação agendada: na hora marcada, o ticket troca para as regras agendadas sem recarregar.
+  const p2 = await browser.newPage({ viewport: { width: 340, height: 560 } });
+  await p2.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  await p2.addInitScript(mock);
+  await p2.addInitScript(() => {
+    Math.random = () => 0; // sem espalhar as consultas no teste
+    var para = Math.floor(Date.now() / 1000) + 3;
+    window.__para = para;
+    window.__settings = { regras: '[]', somente_alterados: true, avisar_ao_digitar: true,
+      regras_agendadas: JSON.stringify([{ id: 'rped', tipo: 'pedido', campos: [302] }]),
+      agendamento: JSON.stringify({ para: para, por: 'Pamela Admin' }),
+      log: JSON.stringify({ ativo: true, objeto: 'validador_log' }), versao_regras: '1000' };
+    window.__publicacao = para; // agendada: ainda no futuro, não avisa para recarregar
+    window.__ticket = { form: '111', status: 'open', grupo: 30, id: 556, via: { channel: 'web' } };
+    window.__visiveis = { 302: true };
+    window.__campos = { 302: 'X1' };
+    window.__solicitante = { id: 88, name: 'Carlos Cliente', role: 'end-user' };
+    try { localStorage.clear(); } catch (e) {}
+  });
+  await p2.goto('file://' + path.join(assets, 'iframe.html'));
+  await p2.waitForSelector('.resumo, .vazio');
+  assert.strictEqual(await p2.$('.faixa-publicacao'), null, 'agendamento futuro não pede recarregar');
+  let r2 = await p2.evaluate(async () => { try { await window.__handlers['ticket.save'][0](); return true; } catch (e) { return false; } });
+  assert.ok(r2, 'antes do horário, vale a regra em vigor (nenhuma)');
+  await p2.waitForFunction(() => window.__notificacoes.some((n) => /entraram em vigor/.test(n)), null, { timeout: 8000 });
+  r2 = await p2.evaluate(async () => { try { await window.__handlers['ticket.save'][0](); return true; } catch (e) { return false; } });
+  assert.ok(r2, 'valor antigo continua aceito depois da troca');
+  await p2.evaluate(() => { window.__campos[302] = 'Y2'; (window.__handlers['ticket.custom_field_302.changed'] || []).forEach((f) => f()); });
+  r2 = await p2.evaluate(async () => { try { await window.__handlers['ticket.save'][0](); return true; } catch (e) { return false; } });
+  assert.ok(!r2, 'depois do horário, vale a regra agendada');
+  assert.strictEqual(await p2.$('.faixa-publicacao'), null, 'quem trocou sozinho não precisa recarregar');
+
+  // Cancelado antes da hora (publicação voltou para a versão anterior): não troca.
+  const p3 = await browser.newPage({ viewport: { width: 340, height: 560 } });
+  await p3.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  await p3.addInitScript(mock);
+  await p3.addInitScript(() => {
+    Math.random = () => 0;
+    var para = Math.floor(Date.now() / 1000) + 2;
+    window.__settings = { regras: '[]', regras_agendadas: JSON.stringify([{ id: 'rped', tipo: 'pedido', campos: [302] }]),
+      agendamento: JSON.stringify({ para: para }), log: JSON.stringify({ ativo: true, objeto: 'validador_log' }), versao_regras: '1000' };
+    window.__publicacao = 1000;
+    window.__ticket = { form: '111', status: 'open', grupo: 30, id: 557 };
+    window.__visiveis = { 302: true }; window.__campos = { 302: 'X1' };
+    window.__solicitante = { id: 88, name: 'Carlos Cliente', role: 'end-user' };
+    try { localStorage.clear(); } catch (e) {}
+  });
+  await p3.goto('file://' + path.join(assets, 'iframe.html'));
+  await p3.waitForSelector('.resumo, .vazio');
+  await p3.waitForTimeout(3500);
+  assert.ok(!(await p3.evaluate(() => window.__notificacoes)).some((n) => /entraram em vigor/.test(n)));
+  r2 = await p3.evaluate(async () => { try { await window.__handlers['ticket.save'][0](); return true; } catch (e) { return false; } });
+  assert.ok(r2, 'agendamento cancelado: continua a regra em vigor');
+
+  // Aberto depois do horário (antes de um admin aplicar): já usa as agendadas.
+  const p4 = await browser.newPage({ viewport: { width: 340, height: 560 } });
+  await p4.route('**/zaf_sdk.min.js', (r) => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  await p4.addInitScript(mock);
+  await p4.addInitScript(() => {
+    var para = Math.floor(Date.now() / 1000) - 60;
+    window.__settings = { regras: '[]', regras_agendadas: JSON.stringify([{ id: 'rped', tipo: 'pedido', campos: [302] }]),
+      agendamento: JSON.stringify({ para: para }), log: JSON.stringify({ ativo: true, objeto: 'validador_log' }), versao_regras: '1000' };
+    window.__publicacao = para;
+    window.__ticket = { form: '111', status: 'open', grupo: 30, id: 558 };
+    window.__visiveis = { 302: true }; window.__campos = { 302: 'X1' };
+    window.__solicitante = { id: 88, name: 'Carlos Cliente', role: 'end-user' };
+    try { localStorage.clear(); } catch (e) {}
+  });
+  await p4.goto('file://' + path.join(assets, 'iframe.html'));
+  await p4.waitForSelector('.resumo, .vazio');
+  assert.strictEqual(await p4.$('.faixa-publicacao'), null);
+  await p4.evaluate(() => { window.__campos[302] = 'Y2'; (window.__handlers['ticket.custom_field_302.changed'] || []).forEach((f) => f()); });
+  r2 = await p4.evaluate(async () => { try { await window.__handlers['ticket.save'][0](); return true; } catch (e) { return false; } });
+  assert.ok(!r2, 'horário passou: regra agendada vale');
+
   await browser.close();
   console.log('OK - alertas antes do envio e aviso de publicação passaram');
 })().catch((e) => { console.error(e); process.exit(1); });

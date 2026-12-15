@@ -21,7 +21,7 @@
       }
     }
   },
-  "version": "1.14.0",
+  "version": "1.15.0",
   "frameworkVersion": "2.0",
   "parameters": [
     {
@@ -48,6 +48,18 @@
     },
     {
       "name": "versao_regras",
+      "type": "hidden",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "regras_agendadas",
+      "type": "hidden",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "agendamento",
       "type": "hidden",
       "required": false,
       "default": ""

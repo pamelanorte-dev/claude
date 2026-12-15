@@ -452,6 +452,89 @@
       });
     }
 
+    // Grava no registro fixo a versão que os agentes devem usar (ts = horário em que ela vale).
+    function publicarVersao(v) {
+      var u = usuarioAtual();
+      var campos = { evento: 'publicacao', ts: v, agente_id: String(u.id || ''), agente_nome: u.name || '' };
+      var corpo = { custom_object_record: { name: 'Publicação das regras', custom_object_fields: campos } };
+      return client.request({ url: base() + '?external_id=' + PUBLICACAO, type: 'PATCH', contentType: 'application/json',
+        data: JSON.stringify(corpo) }).catch(function () {
+        return lerPublicacao().then(function (p) {
+          if (p.id) return client.request({ url: base() + '/' + encodeURIComponent(p.id), type: 'PATCH', contentType: 'application/json', data: JSON.stringify(corpo) });
+          corpo.custom_object_record.external_id = PUBLICACAO;
+          return client.request({ url: base(), type: 'POST', contentType: 'application/json', data: JSON.stringify(corpo) });
+        });
+      }).then(function () { mon.publicacao = { ts: v, quem: u.name || '' }; });
+    }
+
+    function salvarInstalacao(settings) {
+      return client.request({ url: '/api/v2/apps/installations/' + estado.installationId + '.json', type: 'PUT',
+        contentType: 'application/json', data: JSON.stringify({ settings: settings }) });
+    }
+
+    // Agendar: copia as regras em vigor para um rascunho, que entra em vigor sozinho no horário marcado.
+    function agendar(botao) {
+      if (!configLog().objeto) { ctx.toast('Ative o registro de bloqueios para poder agendar.', true); return; }
+      var campo = $('agendar-para');
+      var para = campo && campo.value ? Math.floor(new Date(campo.value).getTime() / 1000) : 0;
+      if (!para || isNaN(para)) { ctx.toast('Escolha a data e a hora em que as alterações devem entrar em vigor.', true); return; }
+      if (para < Date.now() / 1000 + 5 * 60) { ctx.toast('Escolha um horário pelo menos 5 minutos no futuro.', true); return; }
+      var u = usuarioAtual();
+      var anterior = (mon.publicacao && mon.publicacao.ts) || 0;
+      var ag = { para: para, por: u.name || '', criado: Math.floor(Date.now() / 1000), pubAnterior: anterior };
+      botao.disabled = true;
+      salvarInstalacao({ regras_agendadas: estado.configuracoes.regras || '[]', agendamento: JSON.stringify(ag) })
+        .then(function () { return publicarVersao(para); })
+        .then(function () {
+          gravarAuditoria([{ acao: 'Agendamento', nome: 'Alterações agendadas', detalhes: ['Agendadas para ' + ctx.dataHora(para)] }]);
+          estado.vista = 'agendadas';
+          return ctx.recarregar();
+        })
+        .then(function () { ctx.toast('Pronto. Faça as alterações agora: elas entram em vigor em ' + ctx.dataHora(para) + '.'); })
+        .catch(function (e) { botao.disabled = false; ctx.toast('Não foi possível agendar: ' + ctx.mensagemErroApi(e), true); });
+    }
+
+    function aplicarAgora(botao) {
+      var ag = estado.agendamento;
+      if (!ag) return;
+      var agora = Math.floor(Date.now() / 1000);
+      botao.disabled = true;
+      salvarInstalacao({ regras: estado.configuracoes.regras_agendadas || '[]', versao_regras: String(agora), regras_agendadas: '', agendamento: '' })
+        .then(function () { return publicarVersao(agora); })
+        .then(function () {
+          gravarAuditoria([{ acao: 'Agendamento', nome: 'Alterações agendadas', detalhes: ['Aplicadas antes do horário (estavam para ' + ctx.dataHora(ag.para) + ')'] }]);
+          estado.vista = 'vigor';
+          return ctx.recarregar();
+        })
+        .then(function () { ctx.toast('Alterações aplicadas e publicadas. Os agentes recebem o aviso para recarregar em até 15 minutos.'); })
+        .catch(function (e) { botao.disabled = false; ctx.toast('Não foi possível aplicar: ' + ctx.mensagemErroApi(e), true); });
+    }
+
+    function cancelarAgendamento(botao) {
+      var ag = estado.agendamento;
+      if (!ag) return;
+      if (botao.getAttribute('data-confirmar') !== '1') {
+        botao.setAttribute('data-confirmar', '1');
+        botao.classList.add('perigo');
+        botao.textContent = 'Confirmar: descartar as alterações agendadas';
+        setTimeout(function () {
+          if (!botao.isConnected) return;
+          botao.removeAttribute('data-confirmar'); botao.classList.remove('perigo'); botao.textContent = 'Cancelar agendamento';
+        }, 6000);
+        return;
+      }
+      botao.disabled = true;
+      salvarInstalacao({ regras_agendadas: '', agendamento: '' })
+        .then(function () { return publicarVersao(ag.pubAnterior || Number(estado.configuracoes.versao_regras) || 0); })
+        .then(function () {
+          gravarAuditoria([{ acao: 'Agendamento', nome: 'Alterações agendadas', detalhes: ['Agendamento para ' + ctx.dataHora(ag.para) + ' cancelado; as alterações agendadas foram descartadas'] }]);
+          estado.vista = 'vigor';
+          return ctx.recarregar();
+        })
+        .then(function () { ctx.toast('Agendamento cancelado. As regras em vigor não mudaram.'); })
+        .catch(function (e) { botao.disabled = false; ctx.toast('Não foi possível cancelar: ' + ctx.mensagemErroApi(e), true); });
+    }
+
     function publicar(botao) {
       var cfg = configLog();
       if (!cfg.objeto) { ctx.toast('Ative o registro de bloqueios para poder publicar.', true); return; }
@@ -465,18 +548,8 @@
       var u = usuarioAtual();
       garantirVersao.then(function (v) {
         versao = v;
-        var campos = { evento: 'publicacao', ts: v, agente_id: String(u.id || ''), agente_nome: u.name || '' };
-        var corpo = { custom_object_record: { name: 'Publicação das regras', custom_object_fields: campos } };
-        return client.request({ url: base() + '?external_id=' + PUBLICACAO, type: 'PATCH', contentType: 'application/json',
-          data: JSON.stringify(corpo) }).catch(function () {
-          return lerPublicacao().then(function (p) {
-            if (p.id) return client.request({ url: base() + '/' + encodeURIComponent(p.id), type: 'PATCH', contentType: 'application/json', data: JSON.stringify(corpo) });
-            corpo.custom_object_record.external_id = PUBLICACAO;
-            return client.request({ url: base(), type: 'POST', contentType: 'application/json', data: JSON.stringify(corpo) });
-          });
-        });
+        return publicarVersao(v);
       }).then(function () {
-        mon.publicacao = { ts: versao, quem: u.name || '' };
         gravarAuditoria([{ acao: 'Publicação', nome: 'Publicação das regras', detalhes: ['Regras publicadas: os agentes com a versão antiga recebem o aviso para recarregar o Zendesk'] }]);
         ctx.toast('Publicado. Quem estiver com a versão antiga recebe o aviso para recarregar em até 15 minutos.');
         ctx.render();
@@ -490,6 +563,21 @@
     function linhaPublicacao() {
       var cfg = configLog();
       if (!cfg.objeto) return '';
+      var ag = estado.agendamento;
+      if (ag) {
+        var naAgendada = estado.vista === 'agendadas';
+        return '<div class="linha-publicacao agendada"><div><b>Alterações agendadas para ' + ctx.dataHora(ag.para) + '</b>' +
+          (ag.por ? ' (por ' + esc(ag.por) + ')' : '') + '. No horário marcado elas substituem as regras em vigor, e os agentes passam a usá-las sem recarregar.' +
+          '<div class="segmentado vista-agendamento">' +
+            '<button type="button" class="' + (naAgendada ? '' : 'ativo') + '" data-acao="vista-vigor">Em vigor agora</button>' +
+            '<button type="button" class="' + (naAgendada ? 'ativo' : '') + '" data-acao="vista-agendadas">Agendadas para ' + ctx.dataHora(ag.para) + '</button>' +
+          '</div>' +
+          '<div class="dica">' + (naAgendada
+            ? 'Você está editando as alterações agendadas. Nada do que salvar aqui vale antes do horário.'
+            : 'Atenção: alterações feitas aqui valem já, e no horário marcado são substituídas pelas agendadas. Para mantê-las, faça a mesma mudança nas agendadas.') + '</div></div>' +
+          '<div class="botoes-agendamento"><button class="btn primario" data-acao="aplicar-agendamento">Aplicar agora</button>' +
+          '<button class="btn" data-acao="cancelar-agendamento">Cancelar agendamento</button></div></div>';
+      }
       var versao = Number(estado.configuracoes.versao_regras) || 0;
       var p = mon.publicacao;
       var quando = function (ts) { return new Date(ts * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
@@ -498,7 +586,12 @@
         : versao > p.ts ? '<b>Há alterações salvas que ainda não foram publicadas.</b> Última publicação: ' + quando(p.ts) + '.'
         : 'Tudo publicado. Última publicação: ' + quando(p.ts) + (p.quem ? ' por ' + esc(p.quem) : '') + '.';
       return '<div class="linha-publicacao' + (p && versao > p.ts ? ' pendente' : '') + '"><span>' + texto + '</span>' +
-        '<button class="btn' + (p && versao > p.ts ? ' primario' : '') + '" data-acao="publicar">Publicar e avisar os agentes</button></div>';
+        '<button class="btn' + (p && versao > p.ts ? ' primario' : '') + '" data-acao="publicar">Publicar e avisar os agentes</button></div>' +
+        '<details class="agendar"><summary>Agendar alterações para um horário</summary>' +
+          '<p class="dica">Prepare as mudanças agora e escolha quando elas entram em vigor (ex.: fora do horário de pico). ' +
+          'No horário, os agentes passam a usar as regras novas sem precisar recarregar.</p>' +
+          '<div class="linha-agendar"><input type="datetime-local" id="agendar-para">' +
+          '<button class="btn" data-acao="agendar">Agendar e começar a editar</button></div></details>';
     }
 
     // Roda uma vez quando o admin abre o app: cria campos novos do log, faz a limpeza e lê a publicação.
@@ -1020,6 +1113,7 @@
         if (r && r.id) (atencaoPorId[r.id] = atencaoPorId[r.id] || []).push((p.nivel === 'erro' ? 'Erro: ' : 'Aviso: ') + p.titulo);
       });
       var nota = origem === 'importar' ? ['(alteração feita pela importação de JSON)'] : [];
+      if (estado.vista === 'agendadas' && estado.agendamento) nota.push('(nas alterações agendadas para ' + ctx.dataHora(estado.agendamento.para) + ')');
       var eventos = [];
       depois.forEach(function (r) {
         var a = A[r.id];
@@ -1139,6 +1233,14 @@
       else if (acao === 'exportar-auditoria') exportarAuditoria();
       else if (acao === 'testar-log') testarRegistro(alvo);
       else if (acao === 'publicar') publicar(alvo);
+      else if (acao === 'agendar') agendar(alvo);
+      else if (acao === 'aplicar-agendamento') aplicarAgora(alvo);
+      else if (acao === 'cancelar-agendamento') cancelarAgendamento(alvo);
+      else if (acao === 'vista-vigor' || acao === 'vista-agendadas') {
+        estado.vista = acao === 'vista-agendadas' ? 'agendadas' : 'vigor';
+        estado.editando = null;
+        ctx.recarregar();
+      }
       else if (acao === 'exportar-agentes') exportarAgentes();
       else if (acao === 'limpar-filtros') { mon.filtro = { regra: '', agente: '', grupo: '', de: '', ate: '', busca: '' }; ctx.render(); }
       else if (acao === 'abrir-agente') {

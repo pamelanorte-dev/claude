@@ -38,6 +38,8 @@
   var estado = {
     installationId: null,
     configuracoes: {},
+    vista: 'vigor', // 'agendadas' = editando as alterações agendadas
+    agendamento: null,
     regrasSalvas: '[]', // texto como está no Zendesk (para detectar edição simultânea)
     regras: [],
     campos: [], camposPorId: {},
@@ -133,7 +135,9 @@
         estado.funcoes.forEach(function (f) { estado.funcoesPorId[f.id] = f; });
         $('abas').hidden = false;
         monitor = window.MonitorAdmin(ctx);
-        render();
+        return promoverSeVenceu().catch(function (e) {
+          toast('O horário das alterações agendadas já passou, mas não foi possível aplicá-las: ' + mensagemErroApi(e), true);
+        }).then(render);
       });
     }).catch(function (e) {
       $('conteudo').innerHTML = '<div class="cartao vazio"><h3>Não foi possível carregar</h3><p>' + esc(mensagemErroApi(e)) + '</p></div>';
@@ -142,6 +146,30 @@
 
   function novoId() { return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
+  function lerAgendamento(s) {
+    if (!s.agendamento || !s.regras_agendadas) return null;
+    try { var a = JSON.parse(s.agendamento); return a && a.para ? a : null; } catch (e) { return null; }
+  }
+
+  // Passou do horário marcado: as regras agendadas viram as regras em vigor (os agentes já as usam desde o horário).
+  function promoverSeVenceu() {
+    var ag = estado.agendamento;
+    if (!ag || ag.para > Date.now() / 1000) return Promise.resolve();
+    var regrasNovas = estado.configuracoes.regras_agendadas;
+    return client.request({ url: '/api/v2/apps/installations/' + estado.installationId + '.json', type: 'PUT', contentType: 'application/json',
+      data: JSON.stringify({ settings: { regras: regrasNovas, versao_regras: String(ag.para), regras_agendadas: '', agendamento: '' } }) })
+      .then(function () {
+        estado.vista = 'vigor';
+        if (monitor) monitor.gravarAuditoria([{ acao: 'Agendamento', nome: 'Alterações agendadas',
+          detalhes: ['Entraram em vigor no horário marcado (' + dataHora(ag.para) + ')' + (ag.por ? ', agendadas por ' + ag.por : '')] }]);
+        return carregarInstalacao();
+      });
+  }
+
+  function dataHora(ts) {
+    return new Date(ts * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
   function lerSettings(d) { return (d.settings) || (d.installation && d.installation.settings) || {}; }
 
   function carregarInstalacao() {
@@ -149,7 +177,9 @@
       .then(function (d) {
         var s = lerSettings(d);
         estado.configuracoes = s;
-        estado.regrasSalvas = s.regras || '[]';
+        estado.agendamento = lerAgendamento(s);
+        if (!estado.agendamento) estado.vista = 'vigor';
+        estado.regrasSalvas = (estado.vista === 'agendadas' ? s.regras_agendadas : s.regras) || '[]';
         try {
           estado.regras = V.lerRegras(estado.regrasSalvas, { incluirInativas: true, agrupadas: true });
           // Regras antigas ganham um id (gravado no próximo salvamento); o log usa esse id.
@@ -167,14 +197,21 @@
     var regrasAntes = estado.regras.slice();
     var opcoesAntes = { somente_alterados: estado.configuracoes.somente_alterados, avisar_ao_digitar: estado.configuracoes.avisar_ao_digitar };
     var texto = JSON.stringify(novasRegras.map(limparRegra), null, 1);
+    var chave = estado.vista === 'agendadas' ? 'regras_agendadas' : 'regras';
     return client.request({ url: url, type: 'GET' }).then(function (d) {
-      var atual = lerSettings(d).regras || '[]';
-      if (atual !== estado.regrasSalvas) {
+      var lidas = lerSettings(d);
+      var atual = lidas[chave] || '[]';
+      if (atual !== estado.regrasSalvas || (chave === 'regras_agendadas' && !lerAgendamento(lidas))) {
         throw new Error('Outra pessoa alterou as regras enquanto você editava. Recarregue a página e tente de novo.');
       }
-      var versao = String(Math.floor(Date.now() / 1000));
-      var settings = Object.assign({}, novasOpcoes || {}, { regras: texto, versao_regras: versao });
-      estado.configuracoes.versao_regras = versao;
+      var settings = Object.assign({}, novasOpcoes || {});
+      settings[chave] = texto;
+      estado.configuracoes[chave] = texto;
+      if (chave === 'regras') {
+        var versao = String(Math.floor(Date.now() / 1000));
+        settings.versao_regras = versao;
+        estado.configuracoes.versao_regras = versao;
+      }
       return client.request({ url: url, type: 'PUT', contentType: 'application/json', data: JSON.stringify({ settings: settings }) });
     }).then(function () {
       estado.regrasSalvas = texto;
@@ -1472,7 +1509,7 @@
     botoes.forEach(function (b) { b.disabled = true; });
     salvarNoZendesk(novas).then(function () {
       fecharEditor();
-      toast('Regra salva. Os agentes passam a ver a mudança ao recarregar o Zendesk.');
+      toast(estado.vista === 'agendadas' ? 'Regra salva nas alterações agendadas. Ela entra em vigor no horário marcado.' : 'Regra salva. Os agentes passam a ver a mudança ao recarregar o Zendesk.');
     }).catch(function (e) {
       erroEditor('Erro ao salvar: ' + mensagemErroApi(e));
     }).then(function () { botoes.forEach(function (b) { b.disabled = false; }); });
@@ -1481,7 +1518,8 @@
   var ctx = {
     client: client, estado: estado, V: V, $: $, esc: esc, toast: toast, icone: icone,
     mensagemErroApi: mensagemErroApi, nomeDoCampo: nomeDoCampo, nomesDaRegra: nomesDaRegra,
-    render: function () { render(); }, irPara: irPara, problemas: problemas, salvarConfiguracao: salvarConfiguracao
+    render: function () { render(); }, irPara: irPara, problemas: problemas, salvarConfiguracao: salvarConfiguracao,
+    dataHora: dataHora, recarregar: function () { return carregarInstalacao().then(render); }
   };
   $('abas').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-aba]');

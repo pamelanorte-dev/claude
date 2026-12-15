@@ -220,15 +220,18 @@
   }
 
   // Lê valor, visibilidade, formulário e status de uma só vez.
-  function lerTicket() {
+  function lerTicket(lista) {
+    lista = Array.isArray(lista) ? lista : regras;
     var paths = ['ticket.form.id', 'ticket.status', 'ticket.assignee.group', 'ticket.id'];
     var usaSolicitante = regras.some(ehSolicitante) || usaSolicitanteNaCondicao();
     if (usaSolicitante) paths.push('ticket.requester', 'currentUser.id');
     var condicao = {};
-    regras.forEach(function (r) {
+    var jaLido = {};
+    lista.forEach(function (r) {
       if (ehSolicitante(r)) return;
       (r.camposCondicao || []).forEach(function (id) { if (!condicao[id]) { condicao[id] = true; paths.push(pathValor(id), pathVisivel(id)); } });
-      if (ehBloqueio(r)) return;
+      if (ehBloqueio(r) || jaLido[r.campo]) return;
+      jaLido[r.campo] = true;
       paths.push(pathValor(r.campo), pathVisivel(r.campo), pathRotulo(r.campo));
     });
     // Canal de origem do ticket: lido à parte, porque uma falha nele não pode impedir o resto.
@@ -265,7 +268,7 @@
         brutos[id] = res[pathValor(id)];
         visiveis[id] = !erros[pathVisivel(id)] && res[pathVisivel(id)] === true;
       });
-      regras.forEach(function (r) {
+      lista.forEach(function (r) {
         if (ehSolicitante(r)) return;
         if (ehBloqueio(r)) { campos[r.campo] = { presente: true, valor: '' }; return; }
         brutos[r.campo] = res[pathValor(r.campo)];
@@ -498,7 +501,7 @@
 
   function aoSalvar() {
     if (erroConfig || !regras.length) return true;
-    return prepararEnderecos().then(lerTicket).then(function (estado) {
+    return prepararEnderecos().then(function () { return lerTicket(); }).then(function (estado) {
       var lista = avaliar(estado);
       render(lista);
       marcarCampos(lista);
@@ -709,8 +712,10 @@
   }
 
   function guardarValoresIniciais() {
-    if (erroConfig || !regras.length) return Promise.resolve();
-    return lerTicket().then(function (estado) {
+    // Inclui os campos das regras agendadas: ao trocar na hora marcada, valores antigos continuam sendo "antigos".
+    var lista = regras.concat(regrasPendentes || []);
+    if (erroConfig || !lista.length) return Promise.resolve();
+    return lerTicket(lista).then(function (estado) {
       valoresIniciais = {};
       Object.keys(estado.campos).forEach(function (id) {
         valoresIniciais[id] = estado.campos[id].valor;
@@ -751,6 +756,7 @@
   var PUBLICACAO = 'validador_publicacao';
   var INTERVALO_PUBLICACAO = 15 * 60 * 1000;
   var versaoCarregada = 0;
+  var regrasPendentes = null; // regras agendadas que ainda vão entrar em vigor
   var avisoPublicacao = false;
   var semLeituraPublicacao = false;
   function lerCache(k) { try { return JSON.parse(window.localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
@@ -775,7 +781,8 @@
           return 0;
         });
     return obter.then(function (versao) {
-      if (!versao || versao <= versaoCarregada || avisoPublicacao) return;
+      // Publicação agendada para o futuro ainda não vale.
+      if (!versao || versao <= versaoCarregada || versao > Date.now() / 1000 || avisoPublicacao) return;
       avisoPublicacao = true;
       atualizar();
       var avisado = lerCache('validador_publicacao_avisado');
@@ -784,6 +791,27 @@
         client.invoke('notify', 'O Validador de Campos foi atualizado. Recarregue o Zendesk (F5) para usar as regras novas.', 'alert', { sticky: true });
       }
     });
+  }
+
+  // Na hora marcada, troca para as regras agendadas, mas só se a publicação continuar valendo
+  // (o admin pode ter cancelado ou aplicado antes; nesse caso o aviso de recarregar cuida do resto).
+  function agendarTroca(ag, agendadas) {
+    var falta = ag.para * 1000 - Date.now();
+    if (falta > 24 * 3600 * 1000) return; // muito longe: quem ficar com a página aberta recebe o aviso para recarregar
+    setTimeout(function () {
+      if (!log.objeto) return;
+      client.request({
+        url: '/api/v2/custom_objects/' + encodeURIComponent(log.objeto) + '/records?filter[external_ids]=' + PUBLICACAO, type: 'GET'
+      }).then(function (d) {
+        var rec = (d.custom_object_records || []).filter(function (r) { return r.external_id === PUBLICACAO; })[0];
+        if (!rec || Number((rec.custom_object_fields || {}).ts) !== Number(ag.para)) return;
+        regras = agendadas;
+        versaoCarregada = Number(ag.para);
+        gravarCache('validador_publicacao', { checado: Date.now(), versao: Number(ag.para) });
+        client.invoke('notify', 'As regras novas do Validador de Campos entraram em vigor.', 'notice');
+        atualizar();
+      }).catch(function (e) { console.warn('[Validador de Campos] não foi possível confirmar a publicação agendada', e); });
+    }, Math.max(0, falta) + Math.floor(Math.random() * 30000)); // espalha as consultas em até 30 s
   }
 
   // ------------------------------------------------------------ início
@@ -798,22 +826,42 @@
       log.objeto = cfgLog.objeto || '';
     } catch (e) { log.ativo = false; }
     versaoCarregada = Number(s.versao_regras) || 0;
+    // Publicação agendada: as regras agendadas valem a partir do horário marcado (sem esperar o admin abrir o app).
+    var ag = {};
+    try { ag = s.agendamento ? JSON.parse(s.agendamento) || {} : {}; } catch (e) { ag = {}; }
+    var agendadas = null;
+    if (ag.para && s.regras_agendadas) {
+      try { agendadas = V.lerRegras(s.regras_agendadas); } catch (e) { agendadas = null; }
+    }
+    var jaValeAgendada = agendadas && Date.now() / 1000 >= ag.para;
     try {
-      regras = V.lerRegras(s.regras);
+      regras = jaValeAgendada ? agendadas : V.lerRegras(s.regras);
+      if (jaValeAgendada) versaoCarregada = Number(ag.para);
     } catch (e) {
       erroConfig = e.message;
       regras = [];
       registrar([{ evento: 'erro_app', erro: 'Configuração de regras inválida: ' + e.message }]);
     }
 
-    regras.forEach(function (r) {
-      if (ehSolicitante(r)) return;
-      var ids = ehBloqueio(r) ? r.camposCondicao : [r.campo].concat(r.camposCondicao || []);
-      ids.forEach(function (id) {
-        client.on('ticket.custom_field_' + id + '.changed', function () { aoMudarCampo(r, id); });
+    // Eventos de mudança para os campos das regras atuais e das agendadas; cada evento procura as regras em vigor.
+    var idsDaRegra = function (r) {
+      if (ehSolicitante(r)) return [];
+      return (ehBloqueio(r) ? r.camposCondicao : [r.campo].concat(r.camposCondicao || [])).map(String);
+    };
+    var todasAsListas = regras.concat(agendadas || []);
+    var registrados = {};
+    todasAsListas.forEach(function (r) {
+      idsDaRegra(r).forEach(function (id) {
+        if (registrados[id]) return;
+        registrados[id] = true;
+        client.on('ticket.custom_field_' + id + '.changed', function () {
+          regras.forEach(function (rr) { if (idsDaRegra(rr).indexOf(id) >= 0) aoMudarCampo(rr, id); });
+        });
       });
     });
-    if (regras.some(ehSolicitante) || usaSolicitanteNaCondicao()) {
+    if (agendadas && !jaValeAgendada) { regrasPendentes = agendadas; agendarTroca(ag, agendadas); }
+    var usaSol = function (r) { return ehSolicitante(r) || (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_SOLICITANTE; }); };
+    if (todasAsListas.some(usaSol)) {
       client.on('ticket.requester.id.changed', aoMudarSolicitante);
       client.on('ticket.requester.changed', aoMudarSolicitante);
     }
