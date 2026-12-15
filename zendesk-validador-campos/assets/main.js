@@ -368,6 +368,10 @@
   // ------------------------------------------------------------ UI
 
   // Rodapé da barra lateral: mostra se o registro de bloqueios está ligado e se a última gravação falhou.
+  function faixaPublicacao() {
+    return avisoPublicacao
+      ? '<div class="faixa-publicacao"><b>Regras atualizadas.</b> Recarregue o Zendesk (F5) para usar a versão nova do Validador.</div>' : '';
+  }
   function rodapeLog() {
     var end = situacaoEndereco
       ? '<p class="log-status' + (situacaoEndereco.erro ? ' erro' : '') + '">' + escapar(situacaoEndereco.texto) + '</p>' : '';
@@ -397,7 +401,7 @@
       return resize();
     }
     if (!lista.length) {
-      el.innerHTML = '<p class="vazio">Nenhum campo validado neste formulário.</p>' + rodapeLog();
+      el.innerHTML = faixaPublicacao() + '<p class="vazio">Nenhum campo validado neste formulário.</p>' + rodapeLog();
       return resize();
     }
     var bloqueios = lista.filter(function (i) { return i.bloqueia; }).length;
@@ -427,7 +431,7 @@
         '<div class="nome">' + escapar(nomeDaRegra(i.regra)) + '</div>' + msg + '</div></li>';
     }).join('');
 
-    el.innerHTML = resumo + '<ul>' + itens + '</ul>' + rodapeLog();
+    el.innerHTML = faixaPublicacao() + resumo + '<ul>' + itens + '</ul>' + rodapeLog();
     resize();
   }
 
@@ -438,12 +442,14 @@
   function atualizar() {
     if (erroConfig) return Promise.resolve(render([]));
     return lerTicket().then(function (estado) {
+      ultimoEstado = estado;
       var lista = avaliar(estado);
       render(lista);
       marcarCampos(lista);
       return lista;
     });
   }
+  var ultimoEstado = null;
 
   // ------------------------------------------------------------ eventos
 
@@ -460,6 +466,7 @@
         }
         if (!item) return;
         if (item.resultado.ok) delete ultimoAviso[item.regra.campo];
+        if (!item.resultado.ok && item.bloqueia) registrarAlerta(item);
         if (!item.resultado.ok) {
           if (opcoes.avisarAoDigitar && item.bloqueia && ultimoAviso[item.regra.campo] !== item.valor) {
             ultimoAviso[item.regra.campo] = item.valor;
@@ -506,6 +513,7 @@
       if (bloqueios.length) {
         abrirJanelaDeErros(bloqueios);
         registrarBloqueios(bloqueios, estado);
+        fecharAlertas(bloqueios);
         var nomes = bloqueios.map(function (i) { return nomeDaRegra(i.regra); });
         var msg = bloqueios.length === 1
           ? (ehBloqueio(bloqueios[0].regra) ? 'Ticket não salvo. ' : 'Ticket não salvo. Corrija o campo ' + nomes[0] + ': ') + bloqueios[0].resultado.erro
@@ -524,6 +532,7 @@
           ajustes[pathValor(i.regra.campo)] = i.resultado.valor;
         }
       });
+      fecharAlertas([]);
       return comTags.then(function () {
         return Object.keys(ajustes).length ? client.set(ajustes).then(function () { return true; }) : true;
       });
@@ -540,8 +549,8 @@
   // Grava no objeto personalizado. Nunca atrasa nem trava o agente: falhas só vão para o console.
   var agenteLog = null;
   var falhasLog = 0;
-  function registrar(itens) {
-    if (!log.ativo || !log.objeto || falhasLog >= 3) return Promise.resolve();
+  function registrar(itens, discreto) {
+    if (!log.ativo || !log.objeto || (falhasLog >= 3 && !discreto)) return Promise.resolve([]);
     var agora = Math.floor(Date.now() / 1000);
     var pegarAgente = agenteLog ? Promise.resolve(agenteLog)
       : client.get(['currentUser.id', 'currentUser.name', 'currentUser.groups']).then(function (r) {
@@ -559,7 +568,7 @@
           if (campos[k] === undefined || campos[k] === null || campos[k] === '') delete campos[k];
           else if (typeof campos[k] === 'string') campos[k] = campos[k].slice(0, k === 'agente_grupos' || k === 'erro' ? 1000 : 250);
         });
-        var nome = (it.evento === 'erro_app' ? 'Erro do app' : (it.campo_nome || 'Bloqueio')) +
+        var nome = (it.evento === 'erro_app' ? 'Erro do app' : (it.evento === 'alerta' ? 'Alerta: ' : '') + (it.campo_nome || 'Bloqueio')) +
           (it.ticket_id ? ' · #' + it.ticket_id : ' · ticket novo');
         return client.request({
           url: '/api/v2/custom_objects/' + encodeURIComponent(log.objeto) + '/records',
@@ -568,11 +577,14 @@
           data: JSON.stringify({ custom_object_record: { name: nome.slice(0, 120), custom_object_fields: campos } })
         });
       }));
-    }).then(function () {
+    }).then(function (respostas) {
       log.status = 'ok';
       log.erro = '';
       atualizarRodapeLog();
+      return (respostas || []).map(function (d) { return d && d.custom_object_record ? d.custom_object_record.id : null; });
     }).catch(function (e) {
+      // Alertas falhando (ex.: campo novo ainda não criado no objeto) não podem desligar o registro de bloqueios.
+      if (discreto) { console.warn('[Validador de Campos] não foi possível gravar o alerta', e); return []; }
       falhasLog++;
       log.status = 'erro';
       log.erro = (e && (e.responseJSON && (e.responseJSON.description || e.responseJSON.error) || e.statusText)) || String(e);
@@ -580,6 +592,75 @@
       atualizarRodapeLog();
       console.warn('[Validador de Campos] não foi possível gravar o log de bloqueios', e);
     });
+  }
+
+  // ------------------------------------------------------------ alertas (avisos antes do envio)
+  // Um registro por regra/campo por edição do ticket, só nas regras com "Registrar alertas no Painel".
+  // O desfecho é gravado depois: "corrigido" (salvou sem esse erro) ou "bloqueado" (o envio foi barrado por ele).
+  var alertas = {};
+  function chaveAlerta(item) { return String(item.regra.regraId) + '|' + String(item.regra.campo); }
+  function registrarAlerta(item) {
+    if (!item.regra.registrarAlertas || !log.ativo || !log.objeto || !ultimoEstado) return;
+    var k = chaveAlerta(item);
+    if (alertas[k]) return;
+    var estado = ultimoEstado;
+    var sol = item.regra.tipo === 'solicitante_cliente' || ehBloqueio(item.regra);
+    alertas[k] = { desfecho: '' };
+    alertas[k].id = registrar([{
+      evento: 'alerta',
+      regra_id: item.regra.regraId,
+      regra_tipo: item.regra.tipo,
+      campo_id: ehBloqueio(item.regra) ? 'regra' : String(item.regra.campo),
+      campo_nome: nomeDaRegra(item.regra),
+      erro: item.resultado.erro,
+      formato: sol ? '' : V.formatoDoValor(item.valor),
+      ticket_id: estado.ticketId,
+      formulario_id: estado.formulario,
+      grupo_nome: estado.grupoNome
+    }], true).then(function (ids) { return ids && ids[0]; });
+  }
+  function fecharAlertas(bloqueios) {
+    var barrados = {};
+    bloqueios.forEach(function (i) { barrados[chaveAlerta(i)] = true; });
+    Object.keys(alertas).forEach(function (k) {
+      var a = alertas[k];
+      if (a.desfecho) return;
+      // Envio barrado: só fecha os alertas que ainda estão com erro; os outros esperam o envio que der certo.
+      if (bloqueios.length && !barrados[k]) return;
+      a.desfecho = bloqueios.length ? 'bloqueado' : 'corrigido';
+      a.id.then(function (id) {
+        if (!id) return;
+        return client.request({
+          url: '/api/v2/custom_objects/' + encodeURIComponent(log.objeto) + '/records/' + encodeURIComponent(id),
+          type: 'PATCH', contentType: 'application/json',
+          data: JSON.stringify({ custom_object_record: { custom_object_fields: { desfecho: a.desfecho } } })
+        });
+      }).catch(function (e) { console.warn('[Validador de Campos] não foi possível gravar o desfecho do alerta', e); });
+    });
+  }
+
+  // Solicitante: avisa e registra o alerta assim que o agente escolhe um solicitante que não pode.
+  var timerSolicitante = null;
+  function ehDoSolicitante(r) {
+    return ehSolicitante(r) || (ehBloqueio(r) && (r.condicoes || []).some(function (c) { return c.campo === V.CAMPO_SOLICITANTE; }));
+  }
+  function aoMudarSolicitante() {
+    clearTimeout(timerSolicitante);
+    timerSolicitante = setTimeout(function () {
+      atualizar().then(function (lista) {
+        lista.forEach(function (item) {
+          if (!ehDoSolicitante(item.regra) || item.resultado.ok || !item.bloqueia) {
+            if (ehDoSolicitante(item.regra)) delete ultimoAviso[item.regra.campo];
+            return;
+          }
+          registrarAlerta(item);
+          if (opcoes.avisarAoDigitar && ultimoAviso[item.regra.campo] !== item.valor) {
+            ultimoAviso[item.regra.campo] = item.valor;
+            client.invoke('notify', nomeDaRegra(item.regra) + ': ' + item.resultado.erro, 'error');
+          }
+        });
+      });
+    }, 400);
   }
 
   function registrarBloqueios(bloqueios, estado) {
@@ -663,6 +744,48 @@
     });
   }
 
+  // ------------------------------------------------------------ aviso de nova publicação
+  // O admin clica em "Publicar" e grava a versão num registro fixo do Log do Validador. Cada navegador confere
+  // no máximo a cada 15 minutos (o resultado é compartilhado entre as abas de ticket). Se a versão publicada for
+  // mais nova que a carregada, o agente vê o aviso para recarregar.
+  var PUBLICACAO = 'validador_publicacao';
+  var INTERVALO_PUBLICACAO = 15 * 60 * 1000;
+  var versaoCarregada = 0;
+  var avisoPublicacao = false;
+  var semLeituraPublicacao = false;
+  function lerCache(k) { try { return JSON.parse(window.localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function gravarCache(k, v) { try { window.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sem armazenamento */ } }
+  function verificarPublicacao() {
+    if (!log.objeto || semLeituraPublicacao) return Promise.resolve();
+    var cache = lerCache('validador_publicacao');
+    var agora = Date.now();
+    var obter = cache && agora - cache.checado < INTERVALO_PUBLICACAO
+      ? Promise.resolve(cache.versao)
+      : client.request({
+          url: '/api/v2/custom_objects/' + encodeURIComponent(log.objeto) + '/records?filter[external_ids]=' + PUBLICACAO,
+          type: 'GET'
+        }).then(function (d) {
+          var rec = (d.custom_object_records || []).filter(function (r) { return r.external_id === PUBLICACAO; })[0];
+          var versao = rec ? Number((rec.custom_object_fields || {}).ts) || 0 : 0;
+          gravarCache('validador_publicacao', { checado: agora, versao: versao });
+          return versao;
+        }, function (e) {
+          // Sem permissão para ler o objeto: para de conferir nesta página (o resto do app segue normal).
+          if (e && (e.status === 403 || e.status === 401)) semLeituraPublicacao = true;
+          return 0;
+        });
+    return obter.then(function (versao) {
+      if (!versao || versao <= versaoCarregada || avisoPublicacao) return;
+      avisoPublicacao = true;
+      atualizar();
+      var avisado = lerCache('validador_publicacao_avisado');
+      if (avisado !== versao) {
+        gravarCache('validador_publicacao_avisado', versao);
+        client.invoke('notify', 'O Validador de Campos foi atualizado. Recarregue o Zendesk (F5) para usar as regras novas.', 'alert', { sticky: true });
+      }
+    });
+  }
+
   // ------------------------------------------------------------ início
 
   client.metadata().then(function (meta) {
@@ -674,6 +797,7 @@
       log.ativo = cfgLog.ativo === true;
       log.objeto = cfgLog.objeto || '';
     } catch (e) { log.ativo = false; }
+    versaoCarregada = Number(s.versao_regras) || 0;
     try {
       regras = V.lerRegras(s.regras);
     } catch (e) {
@@ -690,14 +814,16 @@
       });
     });
     if (regras.some(ehSolicitante) || usaSolicitanteNaCondicao()) {
-      client.on('ticket.requester.id.changed', atualizar);
-      client.on('ticket.requester.changed', atualizar);
+      client.on('ticket.requester.id.changed', aoMudarSolicitante);
+      client.on('ticket.requester.changed', aoMudarSolicitante);
     }
     client.on('ticket.form.id.changed', atualizar);
     client.on('ticket.status.changed', atualizar);
     client.on('ticket.assignee.changed', atualizar);
     client.on('ticket.save', aoSalvar);
-    client.on('ticket.submit.done', function () { guardarValoresIniciais().then(atualizar); });
+    client.on('ticket.submit.done', function () { alertas = {}; guardarValoresIniciais().then(atualizar); });
+    verificarPublicacao();
+    setInterval(verificarPublicacao, INTERVALO_PUBLICACAO);
 
     return carregarContexto().then(guardarValoresIniciais).then(atualizar).then(function (lista) {
       // Ticket aberto com CEP já preenchido e endereço vazio: completa os campos vazios (não troca nada preenchido).

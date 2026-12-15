@@ -21,7 +21,7 @@
       }
     }
   },
-  "version": "1.13.3",
+  "version": "1.14.0",
   "frameworkVersion": "2.0",
   "parameters": [
     {
@@ -42,6 +42,12 @@
     },
     {
       "name": "log",
+      "type": "hidden",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "versao_regras",
       "type": "hidden",
       "required": false,
       "default": ""

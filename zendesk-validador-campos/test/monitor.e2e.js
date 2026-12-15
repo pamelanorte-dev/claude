@@ -21,6 +21,10 @@ for (let k = 0; k < 12; k++) REGISTROS.push(reg(100 + k, agora - k * 5 * H, Obje
 for (let k = 0; k < 3; k++) REGISTROS.push(reg(200 + k, agora - (k + 1) * D - 3 * H, Object.assign({ ticket_id: String(6000 + k), formato: 'A9999' }, ped, carla)));
 REGISTROS.push(reg(300, agora - 2 * D, Object.assign({ ticket_id: '7000', regra_id: 'r-velha', regra_tipo: 'cpf', campo_id: '1', campo_nome: 'CPF antigo', erro: 'CPF inválido.' }, carla)));
 REGISTROS.push(reg(301, agora - 40 * D, Object.assign({ ticket_id: '7001', formato: '99' }, cep, carla))); // fora dos 30 dias
+// Alertas antes do envio: um corrigido, um que terminou em bloqueio e um sem desfecho. Não contam como erro.
+REGISTROS.push(reg(500, agora - 2 * H, Object.assign({ evento: 'alerta', ticket_id: '8000', desfecho: 'corrigido' }, cep, bruno)));
+REGISTROS.push(reg(501, agora - 2 * H, Object.assign({ evento: 'alerta', ticket_id: '8001', desfecho: 'bloqueado' }, cep, bruno)));
+REGISTROS.push(reg(502, agora - 2 * H, Object.assign({ evento: 'alerta', ticket_id: '8002' }, ped, carla)));
 REGISTROS.push(reg(400, agora - 3 * H, { evento: 'erro_app', erro: 'Erro ao validar no salvamento: timeout', agente_id: '501', agente_nome: 'Bruno Lima' }));
 
 const REGRAS = [
@@ -73,6 +77,20 @@ window.ZAFClient = { init: function () { return {
       novo.created_at = new Date().toISOString();
       window.__registros.push(novo);
       return json({ custom_object_record: novo });
+    }
+    if (o.url.indexOf('/api/v2/custom_objects/validador_log/records?external_id=') === 0 && o.type === 'PATCH') {
+      // Upsert pelo external_id, como na API do Zendesk.
+      var ext = o.url.split('external_id=')[1];
+      var dados = JSON.parse(o.data).custom_object_record;
+      var achado = window.__registros.filter(function (r) { return r.external_id === ext; })[0];
+      if (!achado) { achado = { id: 'ext-' + ext, external_id: ext, created_at: new Date().toISOString(), custom_object_fields: {} }; window.__registros.push(achado); }
+      achado.name = dados.name;
+      Object.assign(achado.custom_object_fields, dados.custom_object_fields);
+      return json({ custom_object_record: achado });
+    }
+    if (o.url.indexOf('/api/v2/custom_objects/validador_log/records?filter[external_ids]=') === 0) {
+      var e2 = o.url.split('filter[external_ids]=')[1];
+      return json({ custom_object_records: window.__registros.filter(function (r) { return r.external_id === e2; }) });
     }
     if (o.url.indexOf('/api/v2/custom_objects/validador_log/records?') === 0) {
       // Lista direta (sem índice), do mais novo para o mais antigo quando pedir sort=-id.
@@ -148,7 +166,9 @@ window.ZAFClient = { init: function () { return {
 
   const painel = await page.textContent('#conteudo');
   const cartoes = await page.$$eval('.resumo .cartao .valor', (v) => v.map((x) => x.textContent));
-  assert.deepStrictEqual(cartoes, ['16', '16', '16', '2', '1'], 'envios, erros, tickets, agentes e erros do app em 30 dias');
+  assert.deepStrictEqual(cartoes, ['16', '16', '16', '2', '1', '3', '1', '1', '1'], 'envios, erros, tickets, agentes, erros do app e alertas em 30 dias');
+  assert.match(painel, /alertas exibidos[\s\S]*corrigidos antes de enviar · 33%/);
+  assert.ok(camposCriados.includes('desfecho'), 'campo novo do alerta é criado');
   assert.match(painel, /envios barrados[\s\S]*erros encontrados[\s\S]*média de 1,0 por envio/);
   const linhasRegra = await page.$$eval('.por-regra tbody tr', (tr) => tr.map((t) => t.textContent));
   assert.match(linhasRegra[0], /CEP de entrega.*12/);
@@ -219,6 +239,25 @@ window.ZAFClient = { init: function () { return {
   // ---- Na aba Regras, o estado aparece como ligado.
   await page.click('#abas [data-aba="regras"]');
   assert.match(await page.textContent('.linha-log'), /ligado/);
+
+  // ---- Publicar: grava a versão nas configurações e no registro fixo que os agentes leem.
+  await page.waitForSelector('.linha-publicacao');
+  assert.match(await page.textContent('.linha-publicacao'), /Ainda não houve publicação/);
+  await page.click('[data-acao="publicar"]');
+  await page.waitForSelector('text=Tudo publicado');
+  const versao = Number(await page.evaluate(() => window.__instalacao.settings.versao_regras));
+  assert.ok(versao > 0);
+  const pub = await page.evaluate(() => window.__registros.filter((r) => r.external_id === 'validador_publicacao'));
+  assert.strictEqual(pub.length, 1);
+  assert.strictEqual(pub[0].custom_object_fields.ts, versao);
+  assert.match(await page.textContent('.linha-publicacao'), /Pamela Admin/);
+  await shot('monitor-publicar.png');
+
+  // ---- Limpeza automática: retenção configurável (padrão 180 dias).
+  assert.strictEqual(await page.inputValue('#opt-retencao'), '180');
+  await page.selectOption('#opt-retencao', '90');
+  await page.waitForSelector('text=Registros com mais de 90 dias serão apagados.');
+  assert.strictEqual(JSON.parse(await page.evaluate(() => window.__instalacao.settings.log)).retencaoDias, 90);
 
   // ---- Auditoria: quem criou, alterou, ativou/desativou ou excluiu regras.
   await page.click('#abas [data-aba="regras"]');

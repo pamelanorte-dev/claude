@@ -172,7 +172,9 @@
       if (atual !== estado.regrasSalvas) {
         throw new Error('Outra pessoa alterou as regras enquanto você editava. Recarregue a página e tente de novo.');
       }
-      var settings = Object.assign({}, novasOpcoes || {}, { regras: texto });
+      var versao = String(Math.floor(Date.now() / 1000));
+      var settings = Object.assign({}, novasOpcoes || {}, { regras: texto, versao_regras: versao });
+      estado.configuracoes.versao_regras = versao;
       return client.request({ url: url, type: 'PUT', contentType: 'application/json', data: JSON.stringify({ settings: settings }) });
     }).then(function () {
       estado.regrasSalvas = texto;
@@ -359,6 +361,7 @@
       if (r.bloquearEnchimento === false && r.tipo !== 'solicitante_cliente') extras.push('aceita "-"');
       if (r.somenteProprioAgente) extras.push('só quando é o próprio agente');
       if (r.validarAntigos) extras.push('bloqueia valor antigo');
+      if (r.registrarAlertas) extras.push('registra alertas');
       if (r.tipo === 'data' && r.periodo) extras.push({ futura: 'só data futura', hojeOuFutura: 'hoje ou futura', passada: 'só data passada', hojeOuPassada: 'hoje ou passada' }[r.periodo] || '');
       var PAPEIS = ['Banco: ', 'Agência: ', 'Conta: '];
       var chipsCampos = negocio
@@ -423,6 +426,7 @@
         '<button id="btn-nova" class="btn primario" data-acao="nova">+ Nova regra</button>' +
         '<div class="busca">' + icone('busca', 15) + '<input type="search" id="busca" placeholder="Buscar por campo, ID, tipo ou mensagem…" value="' + esc(estado.busca) + '"></div>' +
       '</div>' +
+      (monitor ? monitor.linhaPublicacao() : '') +
       lista +
       '<section class="cartao secao"><h3>Configurações gerais</h3><div class="interruptores">' +
         '<label class="interruptor"><input type="checkbox" id="opt-somente"' + (somente ? ' checked' : '') + '><span class="trilho"></span>' +
@@ -445,6 +449,15 @@
     });
     $('opt-somente').addEventListener('change', salvarOpcoes);
     $('opt-avisar').addEventListener('change', salvarOpcoes);
+    if ($('opt-retencao')) $('opt-retencao').addEventListener('change', function () {
+      var cfg = {};
+      try { cfg = JSON.parse(estado.configuracoes.log || '{}') || {}; } catch (e) { cfg = {}; }
+      cfg.retencaoDias = Number($('opt-retencao').value);
+      salvarConfiguracao({ log: JSON.stringify(cfg) }).then(function () {
+        toast(cfg.retencaoDias ? 'Registros com mais de ' + cfg.retencaoDias + ' dias serão apagados.' : 'Os registros não serão apagados.');
+        if (monitor) monitor.gravarAuditoria([{ acao: 'Configuração', nome: 'Limpeza do log', detalhes: ['Retenção: ' + (cfg.retencaoDias ? cfg.retencaoDias + ' dias' : 'nunca apagar')] }]);
+      }).catch(function (e) { toast('Erro ao salvar: ' + mensagemErroApi(e), true); });
+    });
   }
 
   // Estado do registro de bloqueios, sempre visível em Configurações gerais.
@@ -462,7 +475,12 @@
       texto = '<b>Registro de bloqueios: ligado.</b> Cada bloqueio fica no Log (os agentes precisam recarregar o Zendesk após ativar).';
       botao = '<button class="btn link" data-acao="pausar-log">Pausar</button>';
     }
-    return '<div class="linha-log"><span>' + texto + '</span>' + botao + '</div>' +
+    var ret = monitor ? monitor.retencaoDias() : 180;
+    var retencao = cfg.objeto ? '<div class="linha-log"><span><b>Limpeza automática do log:</b> apagar registros com mais de ' +
+      '<select id="opt-retencao">' + [[90, '90 dias'], [180, '180 dias'], [365, '1 ano'], [0, 'nunca apagar']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === ret ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join('') + '</select>. Roda quando um admin abre o app (uma vez por dia). A auditoria nunca é apagada.</span></div>' : '';
+    return '<div class="linha-log"><span>' + texto + '</span>' + botao + '</div>' + retencao +
       (estado.erroLog ? '<div class="faixa erro-faixa">' + esc(estado.erroLog) + '</div>' : '');
   }
 
@@ -746,6 +764,7 @@
     $('dica-condicoes').hidden = negocio;
     atualizarDicaJuncao();
     $('validarAntigos').closest('label').hidden = banco || endereco;
+    $('dica-alertas').hidden = !negocio;
     atualizarAcao();
     $('bloco-tipo').hidden = negocio;
     $('interruptores-campo').hidden = sol || negocio;
@@ -1198,6 +1217,7 @@
     $('obrigatorio').checked = !!regra.obrigatorio;
     $('soVazio').checked = !!regra.soVazio;
     $('validarAntigos').checked = !!regra.validarAntigos;
+    $('registrarAlertas').checked = !!regra.registrarAlertas;
     $('bloquearEnchimento').checked = regra.bloquearEnchimento !== false;
     $('formatar').checked = regra.formatar !== false;
     $('mensagem').value = regra.mensagem || '';
@@ -1253,6 +1273,7 @@
       mensagem: $('mensagem').value.trim()
     };
     if ($('validarAntigos').checked && !$('validarAntigos').closest('label').hidden) r.validarAntigos = true;
+    if ($('registrarAlertas').checked) r.registrarAlertas = true;
     r.nomes = {};
     r.camposNumericos = [];
     r.campos.forEach(function (id) {

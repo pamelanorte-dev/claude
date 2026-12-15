@@ -42,3 +42,4 @@ li:last-child { border-bottom: 0; }
 .config { color: #8c232c; white-space: pre-wrap; margin: 6px 2px; }
 .log-status { margin: 8px 0 0; font-size: 11.5px; color: #0d8a5f; }
 .log-status.erro { color: #c9303e; }
+.faixa-publicacao { margin: 0 0 8px; padding: 7px 9px; border-radius: 6px; background: #fff4e5; color: #7a4b00; font-size: 12px; line-height: 1.35; }

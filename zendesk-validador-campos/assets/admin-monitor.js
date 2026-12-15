@@ -14,8 +14,11 @@
     ['regra_tipo', 'Tipo da regra', 'text'], ['campo_id', 'ID do campo', 'text'], ['campo_nome', 'Campo', 'text'],
     ['erro', 'Erro mostrado', 'textarea'], ['formato', 'Formato digitado', 'text'], ['ticket_id', 'Ticket', 'text'],
     ['formulario_id', 'Formulário', 'text'], ['agente_id', 'ID do agente', 'text'], ['agente_nome', 'Agente', 'text'],
-    ['grupo_nome', 'Grupo do ticket', 'text'], ['agente_grupos', 'Grupos do agente', 'textarea']
+    ['grupo_nome', 'Grupo do ticket', 'text'], ['agente_grupos', 'Grupos do agente', 'textarea'],
+    ['desfecho', 'Desfecho do alerta', 'text']
   ];
+  var PUBLICACAO = 'validador_publicacao';
+  var RETENCAO_PADRAO = 180;
   var LIMITE_REGISTROS = 20000;
   var PERIODOS = [7, 30, 90];
 
@@ -115,6 +118,7 @@
       }).then(function () {
         ctx.toast('Registro de bloqueios ativado. Os agentes passam a gravar depois de recarregar o Zendesk.');
         gravarAuditoria([{ acao: 'Registro', nome: 'Registro de bloqueios', detalhes: ['Registro de bloqueios e auditoria ativados'] }]);
+        lerPublicacao().catch(function () { mon.publicacao = { ts: 0 }; }).then(function () { ctx.render(); });
         mon.registros = null;
         ctx.render();
       }).catch(function (e) {
@@ -154,6 +158,7 @@
         agente: f.agente_id || '',
         agenteNome: f.agente_nome || (f.agente_id ? 'Agente ' + f.agente_id : '—'),
         grupo: f.grupo_nome || '',
+        desfecho: f.desfecho || '',
         agenteGrupos: String(f.agente_grupos || '').split(' | ').filter(Boolean)
       };
     }
@@ -209,11 +214,13 @@
           .sort(function (a, b) { return b.ts - a.ts; });
         // Auditoria fica separada: não entra no Painel, no Log nem no ranking de Agentes.
         mon.auditoria = todos.filter(function (r) { return r.evento === 'auditoria'; });
-        mon.registros = todos.filter(function (r) { return r.evento !== 'auditoria'; });
+        mon.alertas = todos.filter(function (r) { return r.evento === 'alerta'; });
+        mon.registros = todos.filter(function (r) { return r.evento !== 'auditoria' && r.evento !== 'alerta' && r.evento !== 'publicacao'; });
         mon.carregadoPeriodo = mon.periodo;
       }).catch(function (e) {
         mon.erro = ctx.mensagemErroApi(e);
         mon.registros = [];
+        mon.alertas = [];
         mon.auditoria = [];
       }).then(function () {
         mon.carregando = false;
@@ -362,6 +369,149 @@
       return '';
     }
 
+    // Alertas: avisos mostrados ao agente antes do envio, nas regras com "Registrar alertas no Painel".
+    function blocoAlertas() {
+      var lista = mon.alertas || [];
+      var usa = estado.regras.some(function (r) { return r.registrarAlertas && r.ativo !== false; });
+      if (!lista.length && !usa) return '';
+      var corrigidos = lista.filter(function (x) { return x.desfecho === 'corrigido'; }).length;
+      var bloqueados = lista.filter(function (x) { return x.desfecho === 'bloqueado'; }).length;
+      var semDesfecho = lista.length - corrigidos - bloqueados;
+      var pct = function (n) { return lista.length ? ' · ' + Math.round(n * 100 / lista.length) + '%' : ''; };
+      return '<section class="cartao secao"><div class="titulo-secao"><h3>Alertas antes do envio</h3></div>' +
+        '<p class="dica">O app avisou o agente (⚠ no campo, aviso no canto da tela) antes de ele clicar em Enviar. ' +
+          'Só nas regras com <b>Registrar alertas no Painel</b>. Cada campo conta uma vez por edição do ticket.</p>' +
+        '<div class="resumo quatro">' +
+          '<div class="cartao info"><div class="valor">' + num(lista.length) + '</div><div class="legenda">alertas exibidos</div></div>' +
+          '<div class="cartao ok"><div class="valor">' + num(corrigidos) + '</div><div class="legenda">corrigidos antes de enviar' + pct(corrigidos) + '</div></div>' +
+          '<div class="cartao alerta"><div class="valor">' + num(bloqueados) + '</div><div class="legenda">terminaram em envio barrado' + pct(bloqueados) + '</div></div>' +
+          '<div class="cartao neutro" title="O agente saiu sem salvar, ou não tem permissão para editar registros do Log do Validador"><div class="valor">' + num(semDesfecho) + '</div><div class="legenda">sem envio' + pct(semDesfecho) + '</div></div>' +
+        '</div></section>';
+    }
+
+    // ------------------------------------------------------------ manutenção: campos novos, limpeza e publicação
+    function base() { return '/api/v2/custom_objects/' + encodeURIComponent(configLog().objeto) + '/records'; }
+
+    function lerCache(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+    function gravarCache(k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* sem armazenamento */ } }
+
+    function retencaoDias() {
+      var d = configLog().retencaoDias;
+      return d === undefined || d === null || d === '' ? RETENCAO_PADRAO : Number(d);
+    }
+
+    // Apaga registros mais antigos que a retenção (a auditoria e a publicação ficam). Roda no máximo uma vez por dia
+    // por navegador, quando um admin abre o app; até 1.000 registros por vez.
+    function limparAntigos(forcar) {
+      var dias = retencaoDias();
+      var hoje = new Date().toISOString().slice(0, 10);
+      if (!dias || (!forcar && lerCache('validador_limpeza') === hoje)) return Promise.resolve(0);
+      gravarCache('validador_limpeza', hoje);
+      var limite = Math.floor(Date.now() / 1000) - dias * 86400;
+      var corpo = JSON.stringify({ filter: { 'custom_object_fields.ts': { $lt: limite } } });
+      var ids = [];
+      function pagina(cursor, n) {
+        return client.request({ url: base() + '/search?page[size]=100' + (cursor ? '&page[after]=' + encodeURIComponent(cursor) : ''),
+          type: 'POST', contentType: 'application/json', data: corpo }).then(function (d) {
+          (d.custom_object_records || []).forEach(function (r) {
+            var f = r.custom_object_fields || {};
+            if (f.evento === 'auditoria' || r.external_id === PUBLICACAO) return;
+            if (Number(f.ts) && Number(f.ts) >= limite) return;
+            ids.push(r.id);
+          });
+          if (d.meta && d.meta.has_more && d.meta.after_cursor && n < 9 && ids.length < 1000) return pagina(d.meta.after_cursor, n + 1);
+        });
+      }
+      function apagar(lote) {
+        return client.request({ url: '/api/v2/custom_objects/' + encodeURIComponent(configLog().objeto) + '/jobs', type: 'POST',
+          contentType: 'application/json', data: JSON.stringify({ job: { action: 'delete', items: lote } }) }).catch(function () {
+          return lote.reduce(function (p, id) {
+            return p.then(function () { return client.request({ url: base() + '/' + encodeURIComponent(id), type: 'DELETE' }); });
+          }, Promise.resolve());
+        });
+      }
+      return pagina(null, 0).then(function () {
+        var lotes = [];
+        for (var k = 0; k < ids.length; k += 100) lotes.push(ids.slice(k, k + 100));
+        return lotes.reduce(function (p, l) { return p.then(function () { return apagar(l); }); }, Promise.resolve());
+      }).then(function () {
+        if (ids.length) {
+          gravarAuditoria([{ acao: 'Registro', nome: 'Limpeza do log', detalhes: ['Apagados ' + ids.length + ' registros com mais de ' + dias + ' dias (a auditoria é mantida)'] }]);
+          mon.registros = null;
+        }
+        return ids.length;
+      });
+    }
+
+    // Registro fixo (external_id) com a versão publicada. Os agentes conferem a cada 15 minutos.
+    function lerPublicacao() {
+      return client.request({ url: base() + '?filter[external_ids]=' + PUBLICACAO, type: 'GET' }).then(function (d) {
+        var rec = (d.custom_object_records || []).filter(function (r) { return r.external_id === PUBLICACAO; })[0];
+        mon.publicacao = rec ? { id: rec.id, ts: Number((rec.custom_object_fields || {}).ts) || 0, quem: (rec.custom_object_fields || {}).agente_nome || '' } : { ts: 0 };
+        return mon.publicacao;
+      });
+    }
+
+    function publicar(botao) {
+      var cfg = configLog();
+      if (!cfg.objeto) { ctx.toast('Ative o registro de bloqueios para poder publicar.', true); return; }
+      botao.disabled = true;
+      botao.textContent = 'Publicando…';
+      var versao = Number(estado.configuracoes.versao_regras) || 0;
+      var garantirVersao = versao ? Promise.resolve(versao) : (function () {
+        var v = Math.floor(Date.now() / 1000);
+        return ctx.salvarConfiguracao({ versao_regras: String(v) }).then(function () { return v; });
+      })();
+      var u = usuarioAtual();
+      garantirVersao.then(function (v) {
+        versao = v;
+        var campos = { evento: 'publicacao', ts: v, agente_id: String(u.id || ''), agente_nome: u.name || '' };
+        var corpo = { custom_object_record: { name: 'Publicação das regras', custom_object_fields: campos } };
+        return client.request({ url: base() + '?external_id=' + PUBLICACAO, type: 'PATCH', contentType: 'application/json',
+          data: JSON.stringify(corpo) }).catch(function () {
+          return lerPublicacao().then(function (p) {
+            if (p.id) return client.request({ url: base() + '/' + encodeURIComponent(p.id), type: 'PATCH', contentType: 'application/json', data: JSON.stringify(corpo) });
+            corpo.custom_object_record.external_id = PUBLICACAO;
+            return client.request({ url: base(), type: 'POST', contentType: 'application/json', data: JSON.stringify(corpo) });
+          });
+        });
+      }).then(function () {
+        mon.publicacao = { ts: versao, quem: u.name || '' };
+        gravarAuditoria([{ acao: 'Publicação', nome: 'Publicação das regras', detalhes: ['Regras publicadas: os agentes com a versão antiga recebem o aviso para recarregar o Zendesk'] }]);
+        ctx.toast('Publicado. Quem estiver com a versão antiga recebe o aviso para recarregar em até 15 minutos.');
+        ctx.render();
+      }).catch(function (e) {
+        botao.disabled = false;
+        botao.textContent = 'Publicar e avisar os agentes';
+        ctx.toast('Não foi possível publicar: ' + ctx.mensagemErroApi(e), true);
+      });
+    }
+
+    function linhaPublicacao() {
+      var cfg = configLog();
+      if (!cfg.objeto) return '';
+      var versao = Number(estado.configuracoes.versao_regras) || 0;
+      var p = mon.publicacao;
+      var quando = function (ts) { return new Date(ts * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+      var texto = !p ? 'Verificando a última publicação…'
+        : !p.ts ? 'Ainda não houve publicação. Depois de salvar as regras, publique para avisar os agentes.'
+        : versao > p.ts ? '<b>Há alterações salvas que ainda não foram publicadas.</b> Última publicação: ' + quando(p.ts) + '.'
+        : 'Tudo publicado. Última publicação: ' + quando(p.ts) + (p.quem ? ' por ' + esc(p.quem) : '') + '.';
+      return '<div class="linha-publicacao' + (p && versao > p.ts ? ' pendente' : '') + '"><span>' + texto + '</span>' +
+        '<button class="btn' + (p && versao > p.ts ? ' primario' : '') + '" data-acao="publicar">Publicar e avisar os agentes</button></div>';
+    }
+
+    // Roda uma vez quando o admin abre o app: cria campos novos do log, faz a limpeza e lê a publicação.
+    function manutencao() {
+      var cfg = configLog();
+      if (!cfg.objeto) return;
+      prepararObjeto().catch(function (e) { console.warn('[Validador de Campos] campos do log', e); }).then(function () {
+        return limparAntigos(false).catch(function (e) { console.warn('[Validador de Campos] limpeza do log', e); });
+      });
+      lerPublicacao().catch(function () { mon.publicacao = { ts: 0 }; }).then(function () { ctx.render(); });
+    }
+    setTimeout(manutencao, 0);
+
     function renderPainel(el) {
       var cfg = configLog();
       if (!cfg.objeto) { el.innerHTML = cartaoAtivar(); return; }
@@ -446,6 +596,7 @@
           '<div class="cartao info"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.agente || x.agenteNome; })) + '</div><div class="legenda">agentes com erros</div></div>' +
           '<div class="cartao ' + (errosApp.length ? 'alerta' : 'neutro') + '"><div class="valor">' + num(errosApp.length) + '</div><div class="legenda">erros do app</div></div>' +
         '</div>' +
+        blocoAlertas() +
         '<section class="cartao secao"><h3>Erros por dia</h3>' + graficoDiario(bloqueios) + '</section>' +
         '<section class="cartao secao"><div class="titulo-secao"><h3>Erros por regra</h3>' +
           (semBloqueio ? '<span class="dica">' + semBloqueio + ' regra(s) ativa(s) sem erro no período</span>' : '') + '</div>' +
@@ -754,7 +905,7 @@
       gruposModo: 'Grupos (só para / exceto)', grupoBase: 'Grupo considerado', funcoes: 'Funções',
       funcoesModo: 'Funções (só para / exceto)', status: 'Status', mensagem: 'Mensagem', obrigatorio: 'Obrigatório', soVazio: 'Só bloquear quando vazio',
       formatar: 'Padronizar ao salvar', bloquearEnchimento: 'Recusar "-", "n/a" e parecidos', condicoes: 'Condições', juncao: 'Juntar condições com', acao: 'Ação', tags: 'Tags',
-      nomeRegra: 'Nome da regra', somenteProprioAgente: 'Só quando é o próprio agente', soInteira: 'Só quantidade inteira', aceitarSemSolicitante: 'Aceitar ticket sem solicitante', permitirValores: 'Valores sempre aceitos',
+      nomeRegra: 'Nome da regra', somenteProprioAgente: 'Só quando é o próprio agente', soInteira: 'Só quantidade inteira', registrarAlertas: 'Registrar alertas no Painel', validarAntigos: 'Bloquear valor antigo', aceitarSemSolicitante: 'Aceitar ticket sem solicitante', permitirValores: 'Valores sempre aceitos',
       mascara: 'Gravar com máscara', permitirNegativo: 'Aceitar negativos', minimo: 'Valor mínimo', maximo: 'Valor máximo',
       mensagemVazio: 'Mensagem (solicitante vazio)', exigirHttps: 'Exigir https', dominios: 'Sites aceitos', periodo: 'Datas aceitas', maxDias: 'Máximo de dias à frente', prefixos: 'Letras aceitas no início', sufixos: 'Letras aceitas no final', minDigitos: 'Mínimo de dígitos', maxDigitos: 'Máximo de dígitos',
       minCaracteres: 'Mínimo de caracteres', maxCaracteres: 'Máximo de caracteres', regex: 'Expressão regular',
@@ -987,6 +1138,7 @@
       else if (acao === 'exportar-log') exportarLog();
       else if (acao === 'exportar-auditoria') exportarAuditoria();
       else if (acao === 'testar-log') testarRegistro(alvo);
+      else if (acao === 'publicar') publicar(alvo);
       else if (acao === 'exportar-agentes') exportarAgentes();
       else if (acao === 'limpar-filtros') { mon.filtro = { regra: '', agente: '', grupo: '', de: '', ate: '', busca: '' }; ctx.render(); }
       else if (acao === 'abrir-agente') {
@@ -1009,6 +1161,6 @@
     });
 
     return { painel: renderPainel, log: renderLog, agentes: renderAgentes, saude: renderSaude, auditoria: renderAuditoria,
-      auditarRegras: auditarRegras, gravarAuditoria: gravarAuditoria };
+      auditarRegras: auditarRegras, gravarAuditoria: gravarAuditoria, linhaPublicacao: linhaPublicacao, retencaoDias: retencaoDias };
   };
 })();

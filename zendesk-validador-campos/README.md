@@ -71,6 +71,9 @@ Tipo de regra **Endereço pelo CEP**: quando o agente digita um CEP válido, o a
 
 **Sobre o log**
 - No **Painel**: **envios barrados** (cada clique em Enviar que o app impediu, separando os de ticket novo), **erros encontrados** (soma dos campos e regras com erro, com a média por envio), **tickets afetados**, **agentes com erros** e **erros do app**.
+- **Alertas antes do envio** (opção *Registrar alertas no Painel* em cada regra): quando o app avisa o agente (⚠ no campo, aviso no canto da tela, ou solicitante agente escolhido), grava um registro `alerta`, uma vez por regra/campo por edição do ticket. Ao salvar, o registro ganha o desfecho: `corrigido` (salvou sem o erro) ou `bloqueado` (o envio foi barrado por ele). O Painel mostra alertas exibidos, corrigidos antes de enviar, terminaram em envio barrado e sem envio. Gravar o desfecho exige permissão de **editar** registros do Log do Validador; sem ela, o alerta fica "sem envio".
+- **Limpeza automática**: registros com mais de 180 dias (configurável em Configurações gerais: 90, 180, 365 dias ou nunca) são apagados quando um admin abre o app, no máximo uma vez por dia e até 1.000 por vez. A auditoria nunca é apagada.
+- **Publicar e avisar os agentes** (aba Regras): grava a versão das regras num registro fixo do Log (`external_id` `validador_publicacao`). Cada navegador de agente confere no máximo a cada 15 minutos; se a versão publicada for mais nova que a carregada, mostra uma faixa no app e um aviso para recarregar o Zendesk. Exige permissão de **ver** registros do Log do Validador.
 - Fica desligado até um admin clicar em **Ativar registro de bloqueios** (aba Painel). Nesse momento o app cria no Zendesk o objeto personalizado **Log do Validador** (`validador_log`) e os campos dele. Nada que já existe é alterado.
 - Cada campo bloqueado vira um registro com data, ticket, agente, grupos do agente, grupo do ticket, regra, campo, erro e o **formato** digitado (dígitos viram `9` e letras viram `A`, ex.: `9AA9A-999`). O valor digitado **não é guardado** (LGPD).
 - Os agentes precisam ter permissão para **criar registros** nesse objeto. Em contas com funções personalizadas: Admin Center › Pessoas › Funções › (função) › Objetos personalizados › Log do Validador. Se o Zendesk recusar a gravação, o agente não é afetado: o bloqueio continua normal.
@@ -102,5 +105,6 @@ node test/sidebar.e2e.js          # barra lateral (Zendesk simulado, requer Play
 node test/admin.e2e.js            # tela de admin (Zendesk simulado, requer Playwright)
 node test/monitor.e2e.js          # painel, agentes, log e inconsistências (Zendesk simulado)
 node test/entrega.e2e.js          # acompanhar entrega: condições, link e data
+node test/alertas.e2e.js          # alertas antes do envio e aviso de publicação
 node test/negocio.e2e.js          # regras de negócio e dados bancários no ticket (Zendesk simulado)
 ```

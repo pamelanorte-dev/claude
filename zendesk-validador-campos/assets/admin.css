@@ -374,3 +374,8 @@ button.cartao.clicavel:hover { border-color: var(--azul); }
 .grupo-topo { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .btn.armado { background: var(--vermelho); color: #fff; border-color: transparent; }
 .btn.link.armado { padding: 4px 10px; border-radius: 6px; text-decoration: none; }
+.linha-publicacao { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin: 0 0 14px;
+  border: 1px solid var(--borda); border-radius: 10px; background: var(--cartao); font-size: 13.5px; }
+.linha-publicacao.pendente { border-color: var(--laranja); background: #fff8ec; }
+.alertas-regra { margin-top: 14px; }
+#opt-retencao { width: auto; display: inline-block; padding: 2px 6px; margin: 0 4px; }
