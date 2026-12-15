@@ -230,7 +230,10 @@ details.secao textarea { min-height: 200px; font: 12px/1.45 ui-monospace, Menlo,
 .contador.erro { background: var(--vermelho-claro); color: var(--vermelho); }
 
 .resumo.quatro { grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 720px) { .resumo, .resumo.quatro { grid-template-columns: repeat(2, 1fr); } }
+.resumo.cinco { grid-template-columns: repeat(5, 1fr); }
+.resumo .detalhe { color: var(--fraco); font-size: 12px; margin-top: 2px; }
+@media (max-width: 960px) { .resumo.cinco { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 720px) { .resumo, .resumo.quatro, .resumo.cinco { grid-template-columns: repeat(2, 1fr); } }
 .resumo .alerta .valor { color: var(--vermelho); }
 .resumo .atencao .valor { color: var(--laranja); }
 button.cartao.clicavel { text-align: left; font: inherit; cursor: pointer; }

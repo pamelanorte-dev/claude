@@ -419,6 +419,17 @@
           '<td>' + (l.n ? '<button class="btn link" data-acao="ver-log" data-chave="' + esc(l.i !== undefined ? 'r:' + l.i : 'x:' + l.chave) + '">Ver log</button>' : '') + '</td></tr>';
       }).join('');
 
+      // Um envio barrado = um clique em Enviar impedido. Os erros de um mesmo envio têm o mesmo agente, horário e ticket.
+      var envios = (function () {
+        var m = {}, novos = 0;
+        bloqueios.forEach(function (x) {
+          var k = (x.agente || x.agenteNome) + '|' + x.ts + '|' + (x.ticket || 'novo');
+          if (m[k]) return;
+          m[k] = true;
+          if (!x.ticket) novos++;
+        });
+        return { total: Object.keys(m).length, novos: novos };
+      })();
       var porCampo = contar(bloqueios, function (x) { return x.campo; });
       var porAgente = contar(bloqueios, function (x) { return x.agente || x.agenteNome; });
       var porFormato = contar(bloqueios.filter(function (x) { return x.formato; }), function (x) { return x.campoNome + '\u0000' + x.formato; });
@@ -426,9 +437,12 @@
       el.innerHTML = avisoEstado(cfg) + cabecalho +
         (mon.erro ? '<div class="faixa erro-faixa">Não foi possível ler os registros: ' + esc(mon.erro) + '</div>' : '') +
         (mon.truncado ? '<div class="faixa aviso-faixa">Mostrando os ' + num(LIMITE_REGISTROS) + ' registros mais recentes. Escolha um período menor para ver tudo.</div>' : '') +
-        '<div class="resumo quatro">' +
-          '<div class="cartao info"><div class="valor">' + num(bloqueios.length) + '</div><div class="legenda">erros registrados</div></div>' +
-          '<div class="cartao info"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.ticket; })) + '</div><div class="legenda">tickets afetados</div></div>' +
+        '<div class="resumo cinco">' +
+          '<div class="cartao info" title="Cada vez que o agente clicou em Enviar e o app não deixou salvar"><div class="valor">' + num(envios.total) + '</div><div class="legenda">envios barrados</div>' +
+            (envios.novos ? '<div class="detalhe">' + num(envios.novos) + ' em tickets novos</div>' : '') + '</div>' +
+          '<div class="cartao info" title="Soma dos campos e regras com erro em todos os envios barrados"><div class="valor">' + num(bloqueios.length) + '</div><div class="legenda">erros encontrados</div>' +
+            (envios.total ? '<div class="detalhe">média de ' + (bloqueios.length / envios.total).toFixed(1).replace('.', ',') + ' por envio</div>' : '') + '</div>' +
+          '<div class="cartao info" title="Tickets já existentes com pelo menos um envio barrado (tickets novos não têm número)"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.ticket; })) + '</div><div class="legenda">tickets afetados</div></div>' +
           '<div class="cartao info"><div class="valor">' + num(distintos(bloqueios, function (x) { return x.agente || x.agenteNome; })) + '</div><div class="legenda">agentes com erros</div></div>' +
           '<div class="cartao ' + (errosApp.length ? 'alerta' : 'neutro') + '"><div class="valor">' + num(errosApp.length) + '</div><div class="legenda">erros do app</div></div>' +
         '</div>' +

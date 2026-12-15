@@ -148,7 +148,8 @@ window.ZAFClient = { init: function () { return {
 
   const painel = await page.textContent('#conteudo');
   const cartoes = await page.$$eval('.resumo .cartao .valor', (v) => v.map((x) => x.textContent));
-  assert.deepStrictEqual(cartoes, ['16', '16', '2', '1'], 'bloqueios, tickets, agentes e erros do app em 30 dias');
+  assert.deepStrictEqual(cartoes, ['16', '16', '16', '2', '1'], 'envios, erros, tickets, agentes e erros do app em 30 dias');
+  assert.match(painel, /envios barrados[\s\S]*erros encontrados[\s\S]*média de 1,0 por envio/);
   const linhasRegra = await page.$$eval('.por-regra tbody tr', (tr) => tr.map((t) => t.textContent));
   assert.match(linhasRegra[0], /CEP de entrega.*12/);
   assert.match(linhasRegra[1], /Pedido Filho.*3/);
