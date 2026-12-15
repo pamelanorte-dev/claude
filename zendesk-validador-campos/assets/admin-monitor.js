@@ -373,7 +373,13 @@
     function blocoAlertas() {
       var lista = mon.alertas || [];
       var usa = estado.regras.some(function (r) { return r.registrarAlertas && r.ativo !== false; });
-      if (!lista.length && !usa) return '';
+      if (!lista.length && !usa) {
+        return '<section class="cartao secao"><div class="titulo-secao"><h3>Alertas antes do envio</h3></div>' +
+          '<p class="dica">Aqui aparecem os <b>alertas exibidos</b>, quantos foram <b>corrigidos antes de enviar</b> e quantos terminaram em envio barrado. ' +
+          'Ainda não há dados porque nenhuma regra está com <b>Registrar alertas no Painel</b> ligado. ' +
+          'Para começar, edite a regra (ex.: Solicitante vazio e Solicitante salvo como agente), ligue essa opção na etapa 3 e salve. ' +
+          'Os números contam a partir daí, depois que os agentes recarregarem o Zendesk.</p></section>';
+      }
       var corrigidos = lista.filter(function (x) { return x.desfecho === 'corrigido'; }).length;
       var bloqueados = lista.filter(function (x) { return x.desfecho === 'bloqueado'; }).length;
       var semDesfecho = lista.length - corrigidos - bloqueados;
