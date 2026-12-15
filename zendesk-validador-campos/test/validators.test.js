@@ -103,6 +103,15 @@ test('sku_quantidade', () => {
   falha('sku_quantidade', '123456-0');
   falha('sku_quantidade', 'ABC123-1');
   falha('sku_quantidade', '123456 - 1 unidade');
+  // Quantidade fracionada (ex.: 22.8 un.): ponto ou vírgula decimal, até 3 casas.
+  passa('sku_quantidade', '989114765-22.8', '989114765-22.8');
+  passa('sku_quantidade', '989114765-22,8', '989114765-22.8');
+  passa('sku_quantidade', '123456-22.8,654321-1', '123456-22.8,654321-1');
+  passa('sku_quantidade', '123456-1,654321-2', '123456-1,654321-2');
+  falha('sku_quantidade', '123456-0.0');
+  falha('sku_quantidade', '123456-1.2345');
+  assert.match(validar('123456-22.8', { tipo: 'sku_quantidade', soInteira: true }).erro, /inteiro/);
+  assert.strictEqual(validar('123456-2', { tipo: 'sku_quantidade', soInteira: true }).ok, true);
 });
 
 test('vazio e obrigatório', () => {

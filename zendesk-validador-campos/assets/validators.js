@@ -262,20 +262,29 @@
 
   // --------------------------------------------- SKU e quantidade
   // Formato SKU-QTD, vários itens separados por vírgula: "123456-1,987654321-2".
-  function skuQuantidade(v) {
-    var originais = v.split(/[,;\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+  // Quantidade pode ser fracionada (ex.: 22.8 un., peso ou metragem): 123456-22.8 ou 123456-22,8 (vira 22.8).
+  // Com regra.soInteira, só aceita quantidade inteira. Itens separados por ";" ou quebra de linha;
+  // "," separa itens quando não é a vírgula decimal de uma quantidade (123456-1,654321-2).
+  function skuQuantidade(v, regra) {
+    regra = regra || {};
+    var texto = regra.soInteira ? v : v.replace(/(-\s*\d+),(\d{1,3})(?=\s*($|[;\n]|,\s*\d+\s*-))/g, '$1.$2');
+    var originais = texto.split(/[,;\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
     if (!originais.length) return erro('Informe SKU-quantidade (ex.: 123456-1).');
     var itens = [];
     for (var i = 0; i < originais.length; i++) {
       var item = originais[i].replace(/\s/g, '');
-      var m = /^(\d+)-(\d+)$/.exec(item);
-      if (!m) return erro('Item "' + originais[i] + '" fora do padrão SKU-quantidade (ex.: 123456-1). Separe vários itens com vírgula.');
-      if (Number(m[2]) < 1) return erro('Quantidade do item "' + originais[i] + '" deve ser maior que zero.');
-      itens.push(item);
+      var m = (regra.soInteira ? /^(\d+)-(\d+)$/ : /^(\d+)-(\d+(?:\.\d{1,3})?)$/).exec(item);
+      if (!m) {
+        if (regra.soInteira && /^\d+-\d+[.,]\d+$/.test(item)) return erro('Quantidade do item "' + originais[i] + '" deve ser um número inteiro (ex.: 123456-2).');
+        return erro('Item "' + originais[i] + '" fora do padrão SKU-quantidade (ex.: 123456-1 ou 123456-22.8). Separe vários itens com vírgula.');
+      }
+      if (!(Number(m[2]) > 0)) return erro('Quantidade do item "' + originais[i] + '" deve ser maior que zero.');
+      itens.push(m[1] + '-' + m[2]);
     }
     var r = ok(itens.join(','));
     // Espaços não são aceitos (ex.: "123456 - 1"): o app corrige sozinho para "123456-1", mesmo sem "Padronizar ao salvar".
     if (/\s/.test(v.trim())) r.ajuste = 'Tinha espaço. Corrigido para ' + r.valor + '.';
+    else if (texto !== v) r.ajuste = 'Vírgula decimal trocada por ponto: ' + r.valor + '.';
     return r;
   }
 
@@ -681,7 +690,7 @@
     cpf_cnpj: { nome: 'CPF ou CNPJ', exemplo: '52998224725', opcoes: ['mascara'] },
     telefone: { nome: 'Telefone', exemplo: '(11) 91234-5678', opcoes: ['mascara'] },
     pedido: { nome: 'Número do pedido', exemplo: 'R12345678', opcoes: ['prefixos', 'sufixos', 'minDigitos', 'maxDigitos'] },
-    sku_quantidade: { nome: 'SKU e quantidade', exemplo: '123456-1,987654321-2', opcoes: [] },
+    sku_quantidade: { nome: 'SKU e quantidade', exemplo: '123456-1,987654321-22.8', opcoes: ['soInteira'] },
     numero: { nome: 'Somente números', exemplo: '123456', opcoes: ['minDigitos', 'maxDigitos'] },
     email: { nome: 'E-mail', exemplo: 'cliente@email.com', opcoes: [] },
     url: { nome: 'Link (URL)', exemplo: 'https://rastreio.transportadora.com.br/123', opcoes: ['exigirHttps', 'dominios'] },

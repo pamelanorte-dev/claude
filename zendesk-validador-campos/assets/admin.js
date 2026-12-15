@@ -716,6 +716,7 @@
     maxDigitosConta: { tipo: 'number', rotulo: 'Máximo de números na conta', dica: 'Conta + dígito. Vazio = 13, como no site.' },
     mensagemVazio: { tipo: 'text', rotulo: 'Mensagem quando o solicitante estiver vazio', placeholder: 'Ex.: Preencha o solicitante com o cliente antes de salvar.' },
     aceitarSemSolicitante: { tipo: 'check', rotulo: 'Aceitar ticket sem solicitante (desligado: bloqueia, porque o Zendesk põe o ticket no nome de quem abriu)' },
+    soInteira: { tipo: 'check', rotulo: 'Só aceitar quantidade inteira (desligado: aceita fracionada, ex.: 123456-22.8)' },
     somenteProprioAgente: { tipo: 'check', rotulo: 'Só bloquear quando o solicitante for o próprio agente que está salvando (outros agentes como solicitante são aceitos)' }
   };
 
