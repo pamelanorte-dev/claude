@@ -156,20 +156,25 @@ const regras = [
   let r = await salvar();
   assert.ok(!r.ok);
   await espera(100);
-  let p = await page.evaluate(() => window.__patches || []);
+  const desfechos = () => page.evaluate(() => (window.__logs || []).filter((l) => l.body.custom_object_record.custom_object_fields.evento === 'desfecho')
+    .map((l) => l.body.custom_object_record.custom_object_fields));
+  assert.deepStrictEqual(await page.evaluate(() => window.__patches || []), [], 'nunca edita registros');
+  let p = await desfechos();
   assert.strictEqual(p.length, 1);
-  assert.match(p[0].url, /records\/rec2$/, 'SKU bloqueado');
-  assert.strictEqual(p[0].body.custom_object_record.custom_object_fields.desfecho, 'bloqueado');
+  assert.strictEqual(p[0].formato, 'rec2', 'SKU bloqueado');
+  assert.strictEqual(p[0].desfecho, 'bloqueado');
+  assert.strictEqual(p[0].campo_id, '301');
   // Corrige o SKU e salva: o solicitante vira "corrigido"; o SKU já tinha desfecho.
   await mudar(301, '123456-22.8');
   await espera(1600);
   r = await salvar();
   assert.ok(r.ok, r.msg);
   await espera(100);
-  p = await page.evaluate(() => window.__patches || []);
+  p = await desfechos();
   assert.strictEqual(p.length, 2);
-  assert.strictEqual(p[1].body.custom_object_record.custom_object_fields.desfecho, 'corrigido');
-  assert.match(p[1].url, /records\/rec1$/, 'solicitante corrigido');
+  assert.strictEqual(p[1].desfecho, 'corrigido');
+  assert.strictEqual(p[1].formato, 'rec1', 'solicitante corrigido');
+  assert.deepStrictEqual(await page.evaluate(() => window.__patches || []), [], 'nunca edita registros');
   assert.strictEqual((await alertas()).length, 2, 'nenhum alerta novo');
 
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] });

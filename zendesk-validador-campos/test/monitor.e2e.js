@@ -23,7 +23,9 @@ REGISTROS.push(reg(300, agora - 2 * D, Object.assign({ ticket_id: '7000', regra_
 REGISTROS.push(reg(301, agora - 40 * D, Object.assign({ ticket_id: '7001', formato: '99' }, cep, carla))); // fora dos 30 dias
 // Alertas antes do envio: um corrigido, um que terminou em bloqueio e um sem desfecho. Não contam como erro.
 REGISTROS.push(reg(500, agora - 2 * H, Object.assign({ evento: 'alerta', ticket_id: '8000', desfecho: 'corrigido' }, cep, bruno)));
-REGISTROS.push(reg(501, agora - 2 * H, Object.assign({ evento: 'alerta', ticket_id: '8001', desfecho: 'bloqueado' }, cep, bruno)));
+REGISTROS.push(reg(501, agora - 2 * H, Object.assign({ evento: 'alerta', ticket_id: '8001' }, cep, bruno)));
+// Desfecho gravado como registro novo (versão atual): não conta como erro nem aparece no Log.
+REGISTROS.push(reg(503, agora - 2 * H, Object.assign({ evento: 'desfecho', ticket_id: '8001', desfecho: 'bloqueado', formato: '501' }, cep, bruno)));
 REGISTROS.push(reg(502, agora - 2 * H, Object.assign({ evento: 'alerta', ticket_id: '8002' }, ped, carla)));
 REGISTROS.push(reg(400, agora - 3 * H, { evento: 'erro_app', erro: 'Erro ao validar no salvamento: timeout', agente_id: '501', agente_nome: 'Bruno Lima' }));
 

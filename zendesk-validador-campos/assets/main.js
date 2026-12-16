@@ -571,7 +571,7 @@
           if (campos[k] === undefined || campos[k] === null || campos[k] === '') delete campos[k];
           else if (typeof campos[k] === 'string') campos[k] = campos[k].slice(0, k === 'agente_grupos' || k === 'erro' ? 1000 : 250);
         });
-        var nome = (it.evento === 'erro_app' ? 'Erro do app' : (it.evento === 'alerta' ? 'Alerta: ' : '') + (it.campo_nome || 'Bloqueio')) +
+        var nome = (it.evento === 'erro_app' ? 'Erro do app' : (it.evento === 'alerta' ? 'Alerta: ' : it.evento === 'desfecho' ? 'Desfecho do alerta: ' : '') + (it.campo_nome || 'Bloqueio')) +
           (it.ticket_id ? ' · #' + it.ticket_id : ' · ticket novo');
         return client.request({
           url: '/api/v2/custom_objects/' + encodeURIComponent(log.objeto) + '/records',
@@ -608,7 +608,16 @@
     if (alertas[k]) return;
     var estado = ultimoEstado;
     var sol = item.regra.tipo === 'solicitante_cliente' || ehBloqueio(item.regra);
-    alertas[k] = { desfecho: '' };
+    var dados = {
+      regra_id: item.regra.regraId,
+      regra_tipo: item.regra.tipo,
+      campo_id: ehBloqueio(item.regra) ? 'regra' : String(item.regra.campo),
+      campo_nome: nomeDaRegra(item.regra),
+      ticket_id: estado.ticketId,
+      formulario_id: estado.formulario,
+      grupo_nome: estado.grupoNome
+    };
+    alertas[k] = { desfecho: '', dados: dados };
     alertas[k].id = registrar([{
       evento: 'alerta',
       regra_id: item.regra.regraId,
@@ -631,13 +640,11 @@
       // Envio barrado: só fecha os alertas que ainda estão com erro; os outros esperam o envio que der certo.
       if (bloqueios.length && !barrados[k]) return;
       a.desfecho = bloqueios.length ? 'bloqueado' : 'corrigido';
+      // Grava o desfecho como um registro novo ligado ao alerta (campo formato = id do alerta).
+      // Assim os agentes só precisam de permissão para criar registros, nunca para editar.
       a.id.then(function (id) {
         if (!id) return;
-        return client.request({
-          url: '/api/v2/custom_objects/' + encodeURIComponent(log.objeto) + '/records/' + encodeURIComponent(id),
-          type: 'PATCH', contentType: 'application/json',
-          data: JSON.stringify({ custom_object_record: { custom_object_fields: { desfecho: a.desfecho } } })
-        });
+        return registrar([Object.assign({}, a.dados, { evento: 'desfecho', desfecho: a.desfecho, formato: String(id), erro: '' })], true);
       }).catch(function (e) { console.warn('[Validador de Campos] não foi possível gravar o desfecho do alerta', e); });
     });
   }

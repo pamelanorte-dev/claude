@@ -214,8 +214,14 @@
           .sort(function (a, b) { return b.ts - a.ts; });
         // Auditoria fica separada: não entra no Painel, no Log nem no ranking de Agentes.
         mon.auditoria = todos.filter(function (r) { return r.evento === 'auditoria'; });
-        mon.alertas = todos.filter(function (r) { return r.evento === 'alerta'; });
-        mon.registros = todos.filter(function (r) { return r.evento !== 'auditoria' && r.evento !== 'alerta' && r.evento !== 'publicacao'; });
+        // Desfecho do alerta: registro à parte (evento "desfecho", formato = id do alerta). Versões antigas editavam o alerta.
+        var desfechos = {};
+        todos.forEach(function (r) { if (r.evento === 'desfecho' && r.formato) desfechos[r.formato] = r.desfecho; });
+        mon.alertas = todos.filter(function (r) { return r.evento === 'alerta'; }).map(function (r) {
+          if (!r.desfecho && desfechos[r.id]) r.desfecho = desfechos[r.id];
+          return r;
+        });
+        mon.registros = todos.filter(function (r) { return ['auditoria', 'alerta', 'publicacao', 'desfecho'].indexOf(r.evento) < 0; });
         mon.carregadoPeriodo = mon.periodo;
       }).catch(function (e) {
         mon.erro = ctx.mensagemErroApi(e);
@@ -391,7 +397,7 @@
           '<div class="cartao info"><div class="valor">' + num(lista.length) + '</div><div class="legenda">alertas exibidos</div></div>' +
           '<div class="cartao ok"><div class="valor">' + num(corrigidos) + '</div><div class="legenda">corrigidos antes de enviar' + pct(corrigidos) + '</div></div>' +
           '<div class="cartao alerta"><div class="valor">' + num(bloqueados) + '</div><div class="legenda">terminaram em envio barrado' + pct(bloqueados) + '</div></div>' +
-          '<div class="cartao neutro" title="O agente saiu sem salvar, ou não tem permissão para editar registros do Log do Validador"><div class="valor">' + num(semDesfecho) + '</div><div class="legenda">sem envio' + pct(semDesfecho) + '</div></div>' +
+          '<div class="cartao neutro" title="O agente saiu sem salvar o ticket"><div class="valor">' + num(semDesfecho) + '</div><div class="legenda">sem envio' + pct(semDesfecho) + '</div></div>' +
         '</div></section>';
     }
 
