@@ -21,7 +21,7 @@
       }
     }
   },
-  "version": "1.15.2",
+  "version": "1.16.0",
   "frameworkVersion": "2.0",
   "parameters": [
     {
@@ -60,6 +60,12 @@
     },
     {
       "name": "agendamento",
+      "type": "hidden",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "acessos",
       "type": "hidden",
       "required": false,
       "default": ""

@@ -390,3 +390,13 @@ details.agendar summary { cursor: pointer; color: var(--azul); }
 .linha-agendar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .linha-agendar input { padding: 6px 8px; border: 1px solid var(--borda); border-radius: 6px; font: inherit; }
 @media (max-width: 700px) { .linha-publicacao.agendada { flex-direction: column; } .botoes-agendamento { flex-direction: row; } }
+
+/* Liberações por função e modo leitura */
+.tabela.liberacoes td, .tabela.liberacoes th { text-align: center; padding: 8px 10px; }
+.tabela.liberacoes td:first-child, .tabela.liberacoes th:first-child { text-align: left; }
+.tabela.liberacoes input { width: 18px; height: 18px; cursor: pointer; }
+.leitura .so-admin, .leitura .regra-acoes, .leitura .regra label.toggle,
+.leitura [data-acao="ativar-log"], .leitura [data-acao="pausar-log"], .leitura [data-acao="retomar-log"],
+.leitura [data-acao="testar-log"], .leitura [data-acao="publicar"], .leitura [data-acao="agendar"] { display: none !important; }
+.scroll { overflow-x: auto; }
+.leitura [data-acao="editar"], .leitura [data-acao="excluir"], .leitura [data-acao="duplicar"] { display: none !important; }

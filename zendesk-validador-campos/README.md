@@ -109,3 +109,13 @@ node test/entrega.e2e.js          # acompanhar entrega: condições, link e data
 node test/alertas.e2e.js          # alertas antes do envio e aviso de publicação
 node test/negocio.e2e.js          # regras de negócio e dados bancários no ticket (Zendesk simulado)
 ```
+
+## Liberações por função (1.16.0)
+
+Na aba **Regras**, no fim da página, **Liberações por função** define quais abas cada função (que não seja administrador) pode **ver**: Regras (só ver), Painel, Agentes, Log, Inconsistências e Auditoria.
+
+- Administradores sempre veem e alteram tudo.
+- Quem não é administrador nunca cria, edita, exclui ou ativa regras, nem muda configurações (o Zendesk só deixa administradores alterarem o app).
+- Função sem nenhuma aba marcada vê "Acesso restrito".
+- Vale depois que a pessoa recarregar o Zendesk.
+- Para Painel, Agentes, Log e Auditoria funcionarem, a função precisa de **Visualizar** no objeto Log do Validador.

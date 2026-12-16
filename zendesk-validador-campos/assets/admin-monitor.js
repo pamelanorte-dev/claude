@@ -609,7 +609,7 @@
     // Roda uma vez quando o admin abre o app: cria campos novos do log, faz a limpeza e lê a publicação.
     function manutencao() {
       var cfg = configLog();
-      if (!cfg.objeto) return;
+      if (!cfg.objeto || estado.leitura) return;
       prepararObjeto().catch(function (e) { console.warn('[Validador de Campos] campos do log', e); }).then(function () {
         return limparAntigos(false).catch(function (e) { console.warn('[Validador de Campos] limpeza do log', e); });
       });

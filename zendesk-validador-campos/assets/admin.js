@@ -39,6 +39,8 @@
     installationId: null,
     configuracoes: {},
     vista: 'vigor', // 'agendadas' = editando as alterações agendadas
+    leitura: false, // pessoa sem perfil de administrador, com abas liberadas pela função (só ver)
+    abasLiberadas: null,
     agendamento: null,
     regrasSalvas: '[]', // texto como está no Zendesk (para detectar edição simultânea)
     regras: [],
@@ -108,15 +110,33 @@
   function iniciar() {
     return client.get('currentUser').then(function (r) {
       if (r.currentUser) estado.usuario = { id: r.currentUser.id, name: r.currentUser.name };
-      if (!r.currentUser || r.currentUser.role !== 'admin') {
+      var restrito = function () {
         $('conteudo').innerHTML = '<div class="cartao vazio"><div class="icone-grande">' + icone('funcao', 26) + '</div>' +
-          '<h3>Acesso restrito</h3><p>Apenas administradores podem editar as regras do Validador de Campos.</p></div>';
-        return;
-      }
+          '<h3>Acesso restrito</h3><p>Sua função não tem acesso ao Validador de Campos. Se precisar ver o Painel ou a página de Agentes, ' +
+          'peça a um administrador para liberar em Regras › Liberações por função.</p></div>';
+      };
+      if (!r.currentUser) return restrito();
+      var ehAdmin = r.currentUser.role === 'admin';
       return client.metadata().then(function (meta) {
         estado.installationId = meta.installationId;
+        if (ehAdmin) return carregarInstalacao();
+        // Sem perfil de administrador: vale o que estiver liberado para a função da pessoa (só leitura).
+        var s = meta.settings || {};
+        return client.request({ url: '/api/v2/users/me.json', type: 'GET' }).catch(function () { return {}; }).then(function (d) {
+          var u = d.user || {};
+          var chave = u.custom_role_id ? 'cr:' + u.custom_role_id : 'agent';
+          var abas = (lerAcessos(s)[chave] || []).filter(function (a) { return ABAS.indexOf(a) >= 0; });
+          if (!abas.length) throw { restrito: true };
+          estado.leitura = true;
+          estado.abasLiberadas = abas;
+          estado.aba = abas[0];
+          estado.configuracoes = s;
+          estado.regrasSalvas = s.regras || '[]';
+          try { estado.regras = V.lerRegras(estado.regrasSalvas, { incluirInativas: true, agrupadas: true }); } catch (e) { estado.regras = []; }
+        });
+      }).then(function () {
         return Promise.all([
-          carregarInstalacao(),
+          null,
           buscarTodos('/api/v2/ticket_fields.json', 'ticket_fields'),
           buscarTodos('/api/v2/ticket_forms.json', 'ticket_forms'),
           buscarTodos('/api/v2/groups.json', 'groups').catch(function () { return []; }),
@@ -134,17 +154,35 @@
         estado.funcoes = FUNCOES_PADRAO.concat(res[4].map(function (cr) { return { id: 'cr:' + cr.id, nome: cr.name }; }).sort(porNome));
         estado.funcoes.forEach(function (f) { estado.funcoesPorId[f.id] = f; });
         $('abas').hidden = false;
+        if (estado.leitura) {
+          document.body.classList.add('leitura');
+          todos('#abas [data-aba]').forEach(function (b) { b.hidden = estado.abasLiberadas.indexOf(b.getAttribute('data-aba')) < 0; });
+          monitor = window.MonitorAdmin(ctx);
+          return render();
+        }
         monitor = window.MonitorAdmin(ctx);
         return promoverSeVenceu().catch(function (e) {
           toast('O horário das alterações agendadas já passou, mas não foi possível aplicá-las: ' + mensagemErroApi(e), true);
         }).then(render);
       });
     }).catch(function (e) {
+      if (e && e.restrito) {
+        $('conteudo').innerHTML = '<div class="cartao vazio"><div class="icone-grande">' + icone('funcao', 26) + '</div>' +
+          '<h3>Acesso restrito</h3><p>Sua função não tem acesso ao Validador de Campos. Se precisar ver o Painel ou a página de Agentes, ' +
+          'peça a um administrador para liberar em Regras › Liberações por função.</p></div>';
+        return;
+      }
       $('conteudo').innerHTML = '<div class="cartao vazio"><h3>Não foi possível carregar</h3><p>' + esc(mensagemErroApi(e)) + '</p></div>';
     });
   }
 
   function novoId() { return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  var ABAS = ['regras', 'painel', 'agentes', 'log', 'saude', 'auditoria'];
+  var NOMES_ABAS = { regras: 'Regras (só ver)', painel: 'Painel', agentes: 'Agentes', log: 'Log', saude: 'Inconsistências', auditoria: 'Auditoria' };
+  function lerAcessos(s) {
+    try { var a = JSON.parse(s.acessos || '{}'); return a && typeof a === 'object' ? a : {}; } catch (e) { return {}; }
+  }
 
   function lerAgendamento(s) {
     if (!s.agendamento || !s.regras_agendadas) return null;
@@ -193,6 +231,7 @@
 
   // Grava regras (e opções gerais) na instalação do app.
   function salvarNoZendesk(novasRegras, novasOpcoes, origem) {
+    if (estado.leitura) return Promise.reject(new Error('Somente administradores podem alterar as regras.'));
     var url = '/api/v2/apps/installations/' + estado.installationId + '.json';
     var regrasAntes = estado.regras.slice();
     var opcoesAntes = { somente_alterados: estado.configuracoes.somente_alterados, avisar_ao_digitar: estado.configuracoes.avisar_ao_digitar };
@@ -233,6 +272,7 @@
 
   // Grava outras configurações (ex.: log) sem mexer nas regras.
   function salvarConfiguracao(obj) {
+    if (estado.leitura) return Promise.reject(new Error('Somente administradores podem alterar as configurações.'));
     var url = '/api/v2/apps/installations/' + estado.installationId + '.json';
     return client.request({ url: url, type: 'PUT', contentType: 'application/json', data: JSON.stringify({ settings: obj }) })
       .then(function () { Object.assign(estado.configuracoes, obj); render(); });
@@ -337,6 +377,7 @@
   }
 
   function irPara(aba) {
+    if (estado.leitura && estado.abasLiberadas.indexOf(aba) < 0) return;
     estado.aba = aba;
     window.scrollTo(0, 0);
     render();
@@ -459,12 +500,14 @@
         '<button type="button" class="cartao ' + (listaProblemas.some(function (p) { return p.nivel === 'erro'; }) ? 'alerta' : listaProblemas.length ? 'atencao' : 'ok') + ' clicavel" data-acao="ir-saude"><div class="valor">' + listaProblemas.length + '</div>' +
           '<div class="legenda">inconsistências' + (listaProblemas.length ? ' · ver' : '') + '</div></button>' +
       '</div>' +
+      (estado.leitura ? '<div class="faixa info-faixa">Você está vendo as regras em modo leitura. Só administradores podem criar ou alterar regras.</div>' : '') +
       '<div class="ferramentas">' +
-        '<button id="btn-nova" class="btn primario" data-acao="nova">+ Nova regra</button>' +
+        '<button id="btn-nova" class="btn primario so-admin" data-acao="nova">+ Nova regra</button>' +
         '<div class="busca">' + icone('busca', 15) + '<input type="search" id="busca" placeholder="Buscar por campo, ID, tipo ou mensagem…" value="' + esc(estado.busca) + '"></div>' +
       '</div>' +
-      (monitor ? monitor.linhaPublicacao() : '') +
+      (monitor && !estado.leitura ? monitor.linhaPublicacao() : '') +
       lista +
+      (estado.leitura ? '' :
       '<section class="cartao secao"><h3>Configurações gerais</h3><div class="interruptores">' +
         '<label class="interruptor"><input type="checkbox" id="opt-somente"' + (somente ? ' checked' : '') + '><span class="trilho"></span>' +
           'Valores antigos fora do padrão (ex.: vindos de integração) só bloqueiam se o agente alterar o campo</label>' +
@@ -475,7 +518,7 @@
         '<p class="dica">Use para copiar regras entre ambientes (ex.: sandbox → produção) ou fazer backup.</p>' +
         '<textarea id="json-regras" spellcheck="false">' + esc(JSON.stringify(estado.regras.map(limparRegra), null, 2)) + '</textarea>' +
         '<button class="btn" data-acao="importar">Substituir regras por este JSON</button>' +
-      '</details>';
+      '</details>' + blocoLiberacoes());
 
     var busca = $('busca');
     busca.addEventListener('input', function () {
@@ -484,6 +527,7 @@
       render();
       var b = $('busca'); b.focus(); b.setSelectionRange(pos, pos);
     });
+    if (estado.leitura) return;
     $('opt-somente').addEventListener('change', salvarOpcoes);
     $('opt-avisar').addEventListener('change', salvarOpcoes);
     if ($('opt-retencao')) $('opt-retencao').addEventListener('change', function () {
@@ -521,6 +565,46 @@
       (estado.erroLog ? '<div class="faixa erro-faixa">' + esc(estado.erroLog) + '</div>' : '');
   }
 
+  // Liberações por função: quem não é administrador pode ver (nunca alterar) as abas marcadas.
+  function blocoLiberacoes() {
+    var acessos = lerAcessos(estado.configuracoes);
+    var funcoes = estado.funcoes.filter(function (f) { return f.id !== 'admin'; });
+    var abas = ABAS;
+    var linhas = funcoes.map(function (f) {
+      var lib = acessos[f.id] || [];
+      return '<tr><td>' + esc(f.id === 'agent' ? 'Agente (sem função personalizada)' : f.nome) + '</td>' + abas.map(function (a) {
+        return '<td><input type="checkbox" aria-label="' + esc(NOMES_ABAS[a] + ' para ' + f.nome) + '" data-lib="' + esc(f.id + '|' + a) + '"' +
+          (lib.indexOf(a) >= 0 ? ' checked' : '') + '></td>';
+      }).join('') + '</tr>';
+    }).join('');
+    var total = Object.keys(acessos).filter(function (k) { return (acessos[k] || []).length; }).length;
+    return '<details class="cartao secao liberacoes"' + (estado.libAberto ? ' open' : '') + '><summary>Liberações por função' +
+      (total ? ' · ' + total + ' função(ões) com acesso' : '') + '</summary>' +
+      '<p class="dica">Administradores sempre veem e alteram tudo. Marque o que outras funções (ex.: coordenadoras, Team Leaders) podem <b>ver</b> no app. ' +
+      'Ninguém além de administradores consegue criar, editar, excluir ou ativar regras, nem mudar configurações: o próprio Zendesk só deixa administradores alterarem o app. ' +
+      'As páginas Painel, Agentes, Log e Auditoria mostram nomes de agentes e números de tickets.</p>' +
+      '<div class="scroll"><table class="tabela liberacoes"><thead><tr><th>Função</th>' +
+      abas.map(function (a) { return '<th>' + esc(NOMES_ABAS[a]) + '</th>'; }).join('') + '</tr></thead><tbody>' + linhas + '</tbody></table></div>' +
+      '<p class="dica">Vale depois que a pessoa recarregar o Zendesk.</p></details>';
+  }
+
+  function mudarLiberacao(el) {
+    if (estado.leitura) return;
+    estado.libAberto = true;
+    var partes = el.getAttribute('data-lib').split('|');
+    var acessos = lerAcessos(estado.configuracoes);
+    var lista = (acessos[partes[0]] || []).filter(function (a) { return a !== partes[1]; });
+    if (el.checked) lista.push(partes[1]);
+    lista.sort(function (x, y) { return ABAS.indexOf(x) - ABAS.indexOf(y); });
+    if (lista.length) acessos[partes[0]] = lista; else delete acessos[partes[0]];
+    var funcao = (estado.funcoesPorId[partes[0]] || {}).nome || partes[0];
+    salvarConfiguracao({ acessos: JSON.stringify(acessos) }).then(function () {
+      toast((el.checked ? 'Liberado: ' : 'Retirado: ') + NOMES_ABAS[partes[1]] + ' para ' + funcao + '.');
+      if (monitor) monitor.gravarAuditoria([{ acao: 'Configuração', nome: 'Liberações por função',
+        detalhes: [funcao + ': ' + (lista.length ? lista.map(function (a) { return NOMES_ABAS[a]; }).join(', ') : 'sem acesso')] }]);
+    }).catch(function (e) { toast('Erro ao salvar: ' + mensagemErroApi(e), true); render(); });
+  }
+
   function salvarOpcoes() {
     var opcoes = { somente_alterados: $('opt-somente').checked, avisar_ao_digitar: $('opt-avisar').checked };
     salvarNoZendesk(estado.regras, opcoes)
@@ -533,6 +617,7 @@
     if (!alvo) return;
     var acao = alvo.getAttribute('data-acao');
     var i = Number(alvo.getAttribute('data-i'));
+    if (estado.leitura && ['nova', 'editar', 'duplicar', 'excluir', 'importar'].indexOf(acao) >= 0) return;
     if (acao === 'nova') abrirEditor(-1);
     else if (acao === 'editar') abrirEditor(i);
     else if (acao === 'duplicar') abrirEditor(-1, Object.assign({}, estado.regras[i], { id: undefined, campos: [], nomes: {} }));
@@ -571,7 +656,8 @@
   });
 
   document.addEventListener('change', function (ev) {
-    if (ev.target.getAttribute('data-acao') !== 'ativar') return;
+    if (ev.target.getAttribute('data-lib')) return mudarLiberacao(ev.target);
+    if (ev.target.getAttribute('data-acao') !== 'ativar' || estado.leitura) return;
     var i = Number(ev.target.getAttribute('data-i'));
     var novas = estado.regras.slice();
     novas[i] = Object.assign({}, novas[i], { ativo: ev.target.checked });

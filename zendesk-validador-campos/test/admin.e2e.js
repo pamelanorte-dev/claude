@@ -74,7 +74,7 @@ async function abrir(browser, antes) {
 
   // Não-admin não vê a tela.
   const agente = await abrir(browser, 'window.__papel = "agent";');
-  await agente.waitForSelector('text=Apenas administradores');
+  await agente.waitForSelector('text=Acesso restrito');
   await agente.close();
 
   const page = await abrir(browser);
