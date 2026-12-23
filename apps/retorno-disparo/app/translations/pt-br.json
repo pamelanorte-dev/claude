@@ -1,0 +1,8 @@
+{
+  "app": {
+    "name": "Cliente voltou - Retorno de Disparo Ativo",
+    "short_description": "Avisa quando o cliente que respondeu a um disparo ativo já tem outro ticket do mesmo pedido.",
+    "long_description": "Busca outros tickets do mesmo pedido e mostra status, grupo e responsável. Somente leitura: não altera nem junta tickets.",
+    "installation_instructions": "Restrinja o app aos grupos do piloto durante a instalação."
+  }
+}

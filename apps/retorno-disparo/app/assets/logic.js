@@ -1,0 +1,134 @@
+// Regras de busca, sem tela. `get(url)` recebe um caminho da API e devolve o JSON.
+// Só faz leituras (GET).
+(function (root) {
+  const CONFIG = {
+    // Tags que identificam o retorno de um disparo ativo.
+    returnTags: ['whatsapp_ativo_cx', 'whatsapp_ativo_tdv'],
+    fields: { pai: 33462945946907, filho: 33669974881435, linked: 36678792110747 },
+    // Tickets criados só para fazer o disparo (nunca são a conversa com o cliente).
+    dispatchTag: /^(disparo_ativo|ticket_enviado_disparo|criado_via_app_disparo)/,
+    phoneDays: 90,
+    maxPhoneUsers: 5
+  };
+  const RANK = { new: 0, open: 0, pending: 0, hold: 0, solved: 1, closed: 2 };
+
+  const field = (ticket, id) => {
+    const f = (ticket.custom_fields || []).find((c) => c.id === id);
+    return f && f.value != null ? String(f.value) : '';
+  };
+
+  // Descarta preenchimentos como ".", "0" e "99".
+  function normalizeOrder(value) {
+    const v = String(value == null ? '' : value).replace(/[\s#]/g, '').toUpperCase();
+    return /^[A-Z]{0,3}\d{6,}$/.test(v) ? v : '';
+  }
+
+  const ordersOf = (ticket) => ({
+    pai: normalizeOrder(field(ticket, CONFIG.fields.pai)),
+    filho: normalizeOrder(field(ticket, CONFIG.fields.filho))
+  });
+
+  function parentId(ticket) {
+    const m = /^child_of:(\d+)$/.exec(field(ticket, CONFIG.fields.linked).trim());
+    return m ? Number(m[1]) : null;
+  }
+
+  const isReturn = (ticket) => (ticket.tags || []).some((t) => CONFIG.returnTags.includes(t));
+
+  function isAuxiliary(ticket) {
+    const channel = ticket.via && ticket.via.channel;
+    if (channel === 'side_conversation') return true;
+    // Um retorno anterior por WhatsApp é conversa real, mesmo com tag de disparo.
+    if (channel === 'whatsapp' || channel === 'native_messaging') return false;
+    return (ticket.tags || []).some((t) => CONFIG.dispatchTag.test(t));
+  }
+
+  const searchUrl = (query) =>
+    '/api/v2/search.json?per_page=100&sort_by=created_at&sort_order=desc' +
+    '&include=' + encodeURIComponent('tickets(users,groups)') +
+    '&query=' + encodeURIComponent(query);
+
+  async function findRelated(ticketId, get, overrides) {
+    const ticket = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
+    if (!isReturn(ticket)) return { state: 'not_return' };
+
+    const names = { users: {}, groups: {} };
+    const collect = (data) => {
+      (data.users || []).forEach((u) => { names.users[u.id] = u.name; });
+      (data.groups || []).forEach((g) => { names.groups[g.id] = g.name; });
+    };
+
+    // Valores ainda não salvos na tela valem mais que os da API.
+    const orders = ordersOf(ticket);
+    Object.keys(overrides || {}).forEach((k) => { orders[k] = normalizeOrder(overrides[k]); });
+    let orderSource = 'ticket';
+    const parent = parentId(ticket);
+    if (!orders.pai && !orders.filho && parent) {
+      const data = await get('/api/v2/tickets/show_many.json?ids=' + parent);
+      if (data.tickets && data.tickets[0]) {
+        Object.assign(orders, ordersOf(data.tickets[0]));
+        orderSource = 'disparo';
+      }
+    }
+
+    const found = new Map();
+    const add = (t) => {
+      if (t.id !== ticket.id && t.id !== parent && !isAuxiliary(t)) found.set(t.id, t);
+    };
+    let truncated = false;
+
+    await Promise.all(['pai', 'filho'].filter((k) => orders[k]).map(async (k) => {
+      const id = CONFIG.fields[k];
+      const data = await get(searchUrl('type:ticket custom_field_' + id + ':"' + orders[k] + '"'));
+      collect(data);
+      truncated = truncated || data.count > data.results.length;
+      data.results.filter((t) => normalizeOrder(field(t, id)) === orders[k]).forEach(add);
+    }));
+
+    let match = 'pedido';
+    if (!found.size) {
+      match = 'telefone';
+      const user = (await get('/api/v2/users/' + ticket.requester_id + '.json')).user;
+      const userIds = new Set([ticket.requester_id]);
+      const digits = String(user.phone || '').replace(/\D/g, '');
+      if (digits.length >= 10) {
+        const data = await get('/api/v2/search.json?query=' +
+          encodeURIComponent('type:user phone:"+' + digits + '"'));
+        data.results
+          .filter((u) => String(u.phone || '').replace(/\D/g, '') === digits)
+          .slice(0, CONFIG.maxPhoneUsers).forEach((u) => userIds.add(u.id));
+      }
+      const since = Date.parse(ticket.created_at) - CONFIG.phoneDays * 864e5;
+      await Promise.all([...userIds].map(async (id) => {
+        const data = await get('/api/v2/users/' + id +
+          '/tickets/requested.json?per_page=100&sort_by=created_at&sort_order=desc&include=users,groups');
+        collect(data);
+        data.tickets.filter((t) => Date.parse(t.created_at) >= since).forEach(add);
+      }));
+    }
+
+    const tickets = [...found.values()]
+      .sort((a, b) => RANK[a.status] - RANK[b.status] || Date.parse(b.created_at) - Date.parse(a.created_at))
+      .map((t) => ({
+        id: t.id,
+        subject: t.subject || '(sem assunto)',
+        status: t.status,
+        createdAt: t.created_at,
+        channel: t.via && t.via.channel,
+        group: names.groups[t.group_id] || '',
+        assignee: names.users[t.assignee_id] || '',
+        requester: names.users[t.requester_id] || '',
+        otherRequester: t.requester_id !== ticket.requester_id
+      }));
+
+    return {
+      state: tickets.length ? 'found' : 'none',
+      match, orders, orderSource, truncated, tickets,
+      active: tickets.filter((t) => RANK[t.status] === 0).length
+    };
+  }
+
+  const api = { CONFIG, normalizeOrder, parentId, isAuxiliary, isReturn, findRelated };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.RetornoLogic = api;
+})(this);

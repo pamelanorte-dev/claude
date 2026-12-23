@@ -1,0 +1,11 @@
+{
+  "name": "Cliente voltou - Retorno de Disparo Ativo",
+  "author": { "name": "CX MadeiraMadeira" },
+  "defaultLocale": "pt-br",
+  "private": true,
+  "location": {
+    "support": { "ticket_sidebar": { "url": "assets/iframe.html", "flexible": true } }
+  },
+  "version": "0.1.0",
+  "frameworkVersion": "2.0"
+}
