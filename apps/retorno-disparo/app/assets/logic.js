@@ -2,10 +2,15 @@
 // findRelated só lê; registerNote grava a tag e a nota interna.
 (function (root) {
   const Dispatch = typeof module !== 'undefined' && module.exports ? require('./dispatch.js') : root.DispatchLogic;
+  // IDs dos campos por ambiente (subdomínio do Zendesk).
+  const ENVIRONMENTS = {
+    madeiramadeiracxhelp: { pai: 33462945946907, filho: 33669974881435, linked: 36678792110747, dispatch: 60568051020699 },
+    madeiramadeiracxhelp1751630935: { pai: 38638618716699, filho: 38638591006363, linked: 38638620483355, dispatch: 60567989296027 }
+  };
   const CONFIG = {
     // Tags que identificam o retorno de um disparo ativo.
     returnTags: ['whatsapp_ativo_cx', 'whatsapp_ativo_tdv'],
-    fields: { pai: 33462945946907, filho: 33669974881435, linked: 36678792110747 },
+    fields: ENVIRONMENTS.madeiramadeiracxhelp,
     // Tickets criados só para fazer o disparo (nunca são a conversa com o cliente).
     dispatchTag: /^(disparo_ativo|ticket_enviado_disparo|criado_via_app_disparo)/,
     noteTag: 'cliente_voltou',
@@ -15,6 +20,12 @@
   };
   const STATUS = { new: 'Novo', open: 'Aberto', pending: 'Pendente', hold: 'Em espera', solved: 'Resolvido', closed: 'Fechado' };
   const RANK = { new: 0, open: 0, pending: 0, hold: 0, solved: 1, closed: 2 };
+
+  function useEnvironment(subdomain) {
+    if (!ENVIRONMENTS[subdomain]) throw new Error('App não configurado para este Zendesk (' + subdomain + ').');
+    CONFIG.fields = ENVIRONMENTS[subdomain];
+    return CONFIG.fields;
+  }
 
   const field = (ticket, id) => {
     const f = (ticket.custom_fields || []).find((c) => c.id === id);
@@ -182,7 +193,7 @@
     }
   }
 
-  const api = { STATUS, shouldNote, noteText, registerNote, CONFIG, normalizeOrder, parentId, isAuxiliary, isReturn, findRelated };
+  const api = { ENVIRONMENTS, useEnvironment, STATUS, shouldNote, noteText, registerNote, CONFIG, normalizeOrder, parentId, isAuxiliary, isReturn, findRelated };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RetornoLogic = api;
 })(this);

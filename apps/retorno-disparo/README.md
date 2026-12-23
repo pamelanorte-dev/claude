@@ -3,7 +3,7 @@
 App lateral do Zendesk. Quando o ticket tem a tag `whatsapp_ativo_cx` ou `whatsapp_ativo_tdv`,
 mostra os outros tickets do mesmo pedido, com status, grupo e responsável.
 
-**Versão 0.3.0.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
+**Versão 0.4.0.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
 
 O que o app grava:
 - **Cliente voltou:** uma vez por ticket, a tag `cliente_voltou` e uma nota interna. Não grava quando a relação é só
@@ -13,10 +13,20 @@ O que o app grava:
 - **Copiar conversa:** mensagens da transportadora viram nota interna no ticket de origem.
 - **Assumir:** atribui a resposta ao agente e ao grupo do ticket de origem.
 
-## Configurar o disparo 1:1
-1. Criar um campo de ticket do tipo texto, `Disparo 1:1 - Dados`, só para agentes, sem incluir em formulários. Anotar o ID.
-2. Criar os 3 gatilhos de `gatilhos/`, trocando `CAMPO_ID` pelo ID do campo. Os arquivos vêm com `active: false`.
-3. Informar o ID do campo nas configurações do app. Sem ele, o botão de disparo não aparece.
+## Disparo 1:1 no Zendesk
+O mesmo pacote serve para produção e sandbox: o app reconhece o ambiente pelo subdomínio (`ENVIRONMENTS` em `logic.js`).
+Campo `Disparo 1:1 - Dados` e gatilhos `[Disparo 1:1] Envio - ...` já criados, com os gatilhos **desativados**:
+
+| | Produção | Sandbox |
+|---|---|---|
+| Campo | 60568051020699 | 60567989296027 |
+| cliente_retomada | 60567988726683 | 60568019255195 |
+| transp_duvida | 60568006110747 | 60568023662619 |
+| transp_rastreio | 60568006213787 | 60568039856155 |
+
+No sandbox, usar só os webhooks `[STG]`: os demais apontam para a produção. O `[STG] Create Custom Object Record Whats`
+está inativo e precisa ser ativado para a resposta se ligar ao ticket de origem.
+`gatilhos/` guarda o modelo de produção, com `CAMPO_ID` no lugar do ID do campo.
 
 O telefone é livre por enquanto; a regra será definida com o time de negócio.
 
@@ -29,7 +39,7 @@ Ficam fora da lista os tickets criados só para o disparo e as conversas paralel
 
 ## Instalar
 Central de Administração > Aplicativos e integrações > Aplicativos de suporte > Carregar app privado,
-com o arquivo `dist/retorno-disparo-0.3.0.zip`. Restrinja aos grupos do piloto.
+com o arquivo `dist/retorno-disparo-0.4.0.zip`. Restrinja aos grupos do piloto.
 
 ## Gatilho de lembrete
 Cobre quem está com o painel de apps fechado. Criar em Objetos e regras > Gatilhos de ticket.

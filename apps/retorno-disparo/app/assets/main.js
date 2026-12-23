@@ -5,7 +5,7 @@
   const rootEl = document.getElementById('root');
   const app = document.getElementById('app');
   const panel = document.getElementById('dispatch');
-  const F = logic.CONFIG.fields;
+  let F = null;
   const PAGE = 5;
   const REPLY_POLL_MS = 60000;
   let overrides = {};
@@ -333,7 +333,6 @@
 
   // Mostra o botão, o último disparo e as respostas recebidas.
   async function renderDispatch(message) {
-    if (!fieldId) return;
     const nodes = message instanceof Node ? [message] : [];
     nodes.push(button('Disparar ativo', openForm, 'btn'));
     let again = false;
@@ -378,31 +377,36 @@
     else renderDispatch();
   }
 
-  // Quando o agente preenche o pedido, refaz a busca sem esperar salvar.
   let timer;
-  ['pai', 'filho'].forEach((k) => {
-    client.on('ticket.custom_field_' + F[k] + '.changed', (value) => {
-      overrides[k] = value;
-      clearTimeout(timer);
-      timer = setTimeout(load, 800);
-    });
-  });
   client.on('ticket.submit.done', () => {
     clearTimeout(timer);
     overrides = {};
     load();
   });
 
+  // Quando o agente preenche o pedido, refaz a busca sem esperar salvar.
+  function watchOrder() {
+    ['pai', 'filho'].forEach((k) => {
+      client.on('ticket.custom_field_' + F[k] + '.changed', (value) => {
+        overrides[k] = value;
+        clearTimeout(timer);
+        timer = setTimeout(load, 800);
+      });
+    });
+  }
+
   (async () => {
     try {
-      const [context, metadata] = await Promise.all([client.context(), client.metadata()]);
+      const context = await client.context();
       ticketId = context.ticketId;
-      fieldId = String((metadata.settings || {}).dispatchFieldId || '').replace(/\D/g, '');
+      F = logic.useEnvironment(context.account.subdomain);
+      fieldId = F.dispatch;
     } catch (e) {
       console.error('Falha ao iniciar', e);
-      return show(el('p', 'error', 'Não foi possível iniciar o app. Recarregue a página.'));
+      return show(el('p', 'error', errorText(e, 'Não foi possível iniciar o app. Recarregue a página.')));
     }
     if (!ticketId) return show(el('p', 'muted', 'Salve o ticket para usar o app.'));
+    watchOrder();
     load();
     renderDispatch();
   })();
