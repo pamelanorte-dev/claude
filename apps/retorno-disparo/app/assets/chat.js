@@ -42,6 +42,38 @@
     return [...seen.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   }
 
+  // O envio não aparece na conversa do Zendesk. O que saiu fica no histórico do ticket de origem:
+  // cada mensagem é uma mudança do campo, e só vale se o gatilho rodou (tirou a tag na mesma atualização).
+  async function readSent(ticketId, contact, messageFieldId, get) {
+    const out = [];
+    let url = '/api/v2/tickets/' + ticketId + '/audits.json?page%5Bsize%5D=100';
+    for (let page = 0; url && page < 10; page++) {
+      const data = await get(url);
+      (data.audits || []).forEach((a) => {
+        const changes = (a.events || []).filter((e) => e.type === 'Change' || e.type === 'Create');
+        const field = changes.find((e) => String(e.field_name) === String(messageFieldId) && e.value);
+        const tags = changes.filter((e) => e.field_name === 'tags').pop();
+        if (!field || !tags || [].concat(tags.value).join(' ').includes(TAG)) return;
+        if (Date.parse(a.created_at) < Date.parse(contact.since)) return;
+        const [phone, raw] = String(field.value).split('|');
+        if (Dispatch.phoneKey(phone) !== contact.key || !raw) return;
+        let text = raw;
+        try { text = JSON.parse('"' + raw + '"'); } catch (e) { /* mantém como está */ }
+        out.push({ id: 'envio-' + a.id, at: a.created_at, mine: true, sent: true, author: '', text });
+      });
+      const next = data.meta && data.meta.has_more && data.links && data.links.next;
+      url = next ? next.replace(/^https?:\/\/[^/]+/, '') : null;
+    }
+    return out;
+  }
+
+  // Junta as duas fontes sem repetir, caso o envio também apareça na conversa.
+  function mergeSent(messages, sent) {
+    const extra = sent.filter((s) => !messages.some((m) => m.mine && m.text.trim() === s.text.trim() &&
+      Math.abs(Date.parse(m.at) - Date.parse(s.at)) < 60000));
+    return messages.concat(extra).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
+
   // O WhatsApp só aceita texto livre até 24h depois da última mensagem recebida.
   function windowOpen(messages, now) {
     const last = messages.filter((m) => !m.mine).pop();
@@ -74,7 +106,7 @@
     await update((ticket) => {
       if (ticket.status === 'closed') throw new Error('Este ticket está fechado.');
       if (ticket.tags.includes(TAG)) throw new Error('Há outra mensagem sendo enviada. Espere alguns segundos.');
-      return { custom_fields: [{ id: Number(messageFieldId), value: phone + '|' + escapeText(value) }], tags: ticket.tags.concat(TAG) };
+      return { custom_fields: [{ id: Number(messageFieldId), value: phone + '|' + escapeText(value) + '|' + new Date().toISOString() }], tags: ticket.tags.concat(TAG) };
     });
     for (let i = 0; i < 5; i++) {
       await wait(1500);
@@ -121,7 +153,7 @@
     return fresh.length;
   }
 
-  const api = { TAG, contacts, readMessages, windowOpen, escapeText, sendText, noteReturn, RETURN_TAG, attach };
+  const api = { TAG, contacts, readMessages, readSent, mergeSent, windowOpen, escapeText, sendText, noteReturn, RETURN_TAG, attach };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ChatLogic = api;
 })(this);

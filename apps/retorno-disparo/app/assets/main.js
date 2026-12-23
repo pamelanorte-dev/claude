@@ -400,8 +400,8 @@
       const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
       const bubble = (m, cls) => {
         const b = el('div', 'bubble ' + (m.mine ? 'mine' : 'theirs') + (cls || ''));
-        b.append(el('div', null, m.text), el('div', 'time', cls ? (m.late ? 'Sem confirmação no WhatsApp' : 'Enviando…')
-          : new Date(m.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })));
+        b.append(el('div', null, m.text), el('div', 'time', cls ? (m.late ? 'Sem confirmação de envio' : 'Enviando…')
+          : new Date(m.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + (m.sent ? ' · Enviada' : '')));
         return b;
       };
       list.replaceChildren(...messages.map((m) => bubble(m)), ...pending.map((m) => bubble(m, ' pending')));
@@ -416,7 +416,13 @@
       resize();
     }
     async function refresh() {
-      if (returns.length) messages = await chat.readMessages(returns.map((t) => t.id), box.contact.since, get);
+      if (returns.length) {
+        const [log, sent] = await Promise.all([
+          chat.readMessages(returns.map((t) => t.id), box.contact.since, get),
+          chat.readSent(ticketId, box.contact, F.message, get)
+        ]);
+        messages = chat.mergeSent(log, sent);
+      }
       const now = Date.now();
       // Tira da fila o que já apareceu na conversa.
       const used = new Set();

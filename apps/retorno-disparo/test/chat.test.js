@@ -32,7 +32,7 @@ test('envio: grava campo e tag, sem comentário, e repete se houver conflito', a
   const w = world({ conflicts: 2 });
   await C.sendText(1, contact.phone, ' oi | tudo? ', 7, w.get, w.send, wait);
   assert.equal(w.writes.length, 1); assert.equal(w.writes[0].comment, undefined);
-  assert.equal(w.writes[0].custom_fields[0].value, '+5511988887777|oi \\u007c tudo?'); assert.deepEqual(w.ticket.tags, ['a']);
+  assert.match(w.writes[0].custom_fields[0].value, /^\+5511988887777\|oi \\u007c tudo\?\|2.*Z$/); assert.deepEqual(w.ticket.tags, ['a']);
 });
 test('envio: desfaz se o gatilho não roda e recusa vazio ou fechado', async () => {
   const w = world({ trigger: false });
@@ -62,4 +62,14 @@ test('nota no ticket da transportadora: uma vez, interna, com a origem', async (
   assert.equal(await C.noteReturn(2, 1, contact, get, send), false);
   assert.equal(writes.length, 1); assert.equal(writes[0].comment.public, false);
   assert.match(writes[0].comment.body, /ticket #1, pedido 12345678/); assert.deepEqual(t.tags, ['a', C.RETURN_TAG]);
+});
+
+test('enviadas: vêm do histórico, sem as desfeitas, de outro contato ou repetidas', async () => {
+  const a = (id, at, value, tags) => ({ id, created_at: at, events: [{ type: 'Change', field_name: 'tags', value: ['a', C.TAG] }, { type: 'Change', field_name: '7', value }, { type: 'Change', field_name: 'tags', value: tags }] });
+  const get = async () => ({ audits: [a(1, '2026-12-23T12:01:00Z', '+5511988887777|oi \\u007c tudo|x', ['a']), a(2, '2026-12-23T12:02:00Z', '+5511988887777|falhou', ['a', C.TAG]),
+    a(3, '2026-12-23T12:03:00Z', '+5521977776666|outro', ['a']), a(4, '2026-12-23T11:00:00Z', '+5511988887777|antiga', ['a'])], meta: { has_more: false } });
+  const sent = await C.readSent(1, Object.assign({ since: '2026-12-23T12:00:00Z' }, contact), 7, get);
+  assert.deepEqual(sent.map((m) => m.text), ['oi | tudo']);
+  assert.equal(C.mergeSent([{ id: 'z', at: '2026-12-23T12:01:05Z', mine: true, text: 'oi | tudo' }], sent).length, 1);
+  assert.equal(C.mergeSent([], sent).length, 1);
 });
