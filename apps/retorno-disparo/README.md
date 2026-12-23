@@ -3,19 +3,19 @@
 App lateral do Zendesk. Quando o ticket tem a tag `whatsapp_ativo_cx` ou `whatsapp_ativo_tdv`,
 mostra os outros tickets do mesmo pedido, com status, grupo e responsável.
 
-**Versão 0.5.0.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
+**Versão 0.6.0.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
 
 O que o app grava:
 - **Cliente voltou:** uma vez por ticket, a tag `cliente_voltou` e uma nota interna. Não grava quando a relação é só
   pelo telefone, quando o ticket está resolvido ou fechado, ou com pedido digitado e não salvo.
 - **Disparar ativo:** nota interna, campo de dados e tag que aciona o gatilho de envio. Se o gatilho não rodar, desfaz e avisa.
 - **Juntar:** o ticket de origem entra no retorno do cliente. Comentários internos, com confirmação.
-- **Conversa com a transportadora:** no ticket do cliente, lê e responde o WhatsApp do motorista, com alerta. **Anexar conversa** grava a nota interna. O envio depende do campo e do gatilho de `gatilhos/mensagem.json`, ainda não criados no Zendesk.
+- **Conversa com a transportadora:** no ticket do cliente, lê e responde o WhatsApp do motorista, com alerta. **Anexar conversa** grava a nota interna. O envio usa o campo `Disparo 1:1 - Mensagem` e o gatilho de `gatilhos/mensagem.json`.
 - **Assumir:** atribui a resposta ao agente e ao grupo do ticket de origem.
 
 ## Disparo 1:1 no Zendesk
 O mesmo pacote serve para produção e sandbox: o app reconhece o ambiente pelo subdomínio (`ENVIRONMENTS` em `logic.js`).
-Campo `Disparo 1:1 - Dados` e gatilhos `[Disparo 1:1] Envio - ...` já criados, com os gatilhos **desativados**:
+Campo `Disparo 1:1 - Dados` e gatilhos `[Disparo 1:1] Envio - ...` já criados, com os gatilhos **desativados em produção** e ativos no sandbox:
 
 | | Produção | Sandbox |
 |---|---|---|
@@ -23,6 +23,8 @@ Campo `Disparo 1:1 - Dados` e gatilhos `[Disparo 1:1] Envio - ...` já criados, 
 | cliente_retomada | 60567988726683 | 60568019255195 |
 | transp_duvida | 60568006110747 | 60568023662619 |
 | transp_rastreio | 60568006213787 | 60568039856155 |
+| Campo de mensagem | 60582161320219 | 60582148387739 |
+| Gatilho de mensagem | 60582148216731 | 60582161578267 |
 
 No sandbox, usar só os webhooks `[STG]`: os demais apontam para a produção. O `[STG] Create Custom Object Record Whats`
 está inativo e precisa ser ativado para a resposta se ligar ao ticket de origem.
@@ -39,7 +41,7 @@ Ficam fora da lista os tickets criados só para o disparo e as conversas paralel
 
 ## Instalar
 Central de Administração > Aplicativos e integrações > Aplicativos de suporte > Carregar app privado,
-com o arquivo `dist/retorno-disparo-0.5.0.zip`. Restrinja aos grupos do piloto.
+com o arquivo `dist/retorno-disparo-0.6.0.zip`. Restrinja aos grupos do piloto.
 
 ## Gatilho de lembrete
 Cobre quem está com o painel de apps fechado. Criar em Objetos e regras > Gatilhos de ticket.

@@ -93,7 +93,7 @@ test('nota é interna, vem depois da tag, e a tag sai se a nota falhar', async (
 
 test('cada ambiente usa os próprios campos e outro Zendesk é recusado', () => {
   const [p, s] = Object.values(L.ENVIRONMENTS);
-  for (const k of ['pai', 'filho', 'linked', 'dispatch']) assert.notEqual(p[k], s[k]);
+  for (const k of ['pai', 'filho', 'linked', 'dispatch', 'message']) assert.notEqual(p[k], s[k]);
   assert.equal(L.useEnvironment('madeiramadeiracxhelp1751630935'), s);
   assert.throws(() => L.useEnvironment('outro'));
   assert.equal(L.useEnvironment('madeiramadeiracxhelp'), p);

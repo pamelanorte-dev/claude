@@ -4,8 +4,8 @@
   const Dispatch = typeof module !== 'undefined' && module.exports ? require('./dispatch.js') : root.DispatchLogic;
   // IDs dos campos por ambiente (subdomínio do Zendesk).
   const ENVIRONMENTS = {
-    madeiramadeiracxhelp: { pai: 33462945946907, filho: 33669974881435, linked: 36678792110747, dispatch: 60568051020699 },
-    madeiramadeiracxhelp1751630935: { pai: 38638618716699, filho: 38638591006363, linked: 38638620483355, dispatch: 60567989296027 }
+    madeiramadeiracxhelp: { pai: 33462945946907, filho: 33669974881435, linked: 36678792110747, dispatch: 60568051020699, message: 60582161320219 },
+    madeiramadeiracxhelp1751630935: { pai: 38638618716699, filho: 38638591006363, linked: 38638620483355, dispatch: 60567989296027, message: 60582148387739 }
   };
   const CONFIG = {
     // Tags que identificam o retorno de um disparo ativo.
