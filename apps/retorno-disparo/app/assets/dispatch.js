@@ -139,7 +139,11 @@
     const mine = 'child_of:' + ticket.id;
     const linked = (await search('type:ticket custom_field_' + linkedFieldId + ':"' + mine + '"', get))
       .filter((t) => fieldValue(t, linkedFieldId).trim() === mine);
-    const out = new Map(linked.map((t) => [t.id, t]));
+    const out = new Map();
+    for (const t of linked) {
+      const user = (await get('/api/v2/users/' + t.requester_id + '.json')).user;
+      out.set(t.id, Object.assign({ phoneKey: phoneKey(user.phone) }, t));
+    }
     const phones = new Map(history(ticket, fieldId).map((e) => [phoneKey(e.phone), e]));
     for (const [key, entry] of phones) {
       const users = (await Promise.all(phoneVariants(entry.phone).map((p) => search('type:user phone:"' + p + '"', get))))
@@ -151,7 +155,7 @@
         for (const t of tickets) {
           if (out.has(t.id) || t.id === ticket.id || /^child_of:\d+$/.test(fieldValue(t, linkedFieldId).trim())) continue;
           const origin = await findOrigin(t, entry.phone, fieldId, get);
-          if (origin && origin.ticket.id === ticket.id) out.set(t.id, t);
+          if (origin && origin.ticket.id === ticket.id) out.set(t.id, Object.assign({ phoneKey: key }, t));
         }
       }
     }
@@ -185,27 +189,7 @@
     return job.status === 'completed';
   }
 
-  const marker = (returnId) => new RegExp('Ref\\.: #' + returnId + ' até a mensagem (\\d+)');
-  // messages: [{author, text}] da conversa inteira. Copia só o que ainda não foi copiado.
-  async function copyReplies(originId, returnId, messages, get, send) {
-    const origin = (await get('/api/v2/tickets/' + originId + '.json')).ticket;
-    if (origin.status === 'closed') throw new Error('O ticket #' + originId + ' já está fechado e não aceita notas.');
-    const data = await get('/api/v2/tickets/' + originId + '/comments.json?sort_order=desc&per_page=100');
-    const done = data.comments.filter((c) => c.public === false)
-      .map((c) => marker(returnId).exec(c.body || '')).filter(Boolean)
-      .reduce((max, m) => Math.max(max, Number(m[1])), 0);
-    const fresh = messages.slice(done).filter((m) => m.text);
-    if (!fresh.length) return 0;
-    await send('PUT', '/api/v2/tickets/' + originId + '.json', { ticket: { comment: {
-      public: false,
-      body: '🚚 Conversa com a transportadora (#' + returnId + '):\n\n' +
-        fresh.map((m) => m.author + ': ' + m.text).join('\n') +
-        '\n\nRef.: #' + returnId + ' até a mensagem ' + messages.length
-    } } });
-    return fresh.length;
-  }
-
-  const api = { TEMPLATES, TAG, IN_PROGRESS, normalizePhone, phoneKey, cleanName, history, validate, request, confirmSent, matchReturn, phoneVariants, findOrigin, listReturns, merge, copyReplies };
+  const api = { TEMPLATES, TAG, IN_PROGRESS, normalizePhone, phoneKey, cleanName, history, validate, request, confirmSent, matchReturn, phoneVariants, findOrigin, listReturns, merge };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DispatchLogic = api;
 })(this);

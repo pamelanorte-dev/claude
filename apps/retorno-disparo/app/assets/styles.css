@@ -34,3 +34,15 @@ h2 { font-size: 15px; margin: 0 0 8px; }
 .field { display: block; margin: 8px 0; font-weight: 600; }
 .field input, .field select { display: block; width: 100%; margin-top: 4px; padding: 7px 8px; font: inherit; font-weight: 400; border: 1px solid #87929d; border-radius: 4px; background: #fff; }
 .preview { white-space: pre-wrap; background: #f3f4f6; border-radius: 4px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; }
+.chat { margin-top: 12px; padding: 10px; border: 1px solid #c2c8cc; border-radius: 4px; }
+.messages { max-height: 280px; overflow-y: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.bubble { max-width: 85%; padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.theirs { align-self: flex-start; background: #e9ebed; }
+.mine { align-self: flex-end; background: #cee2f2; }
+.pending { opacity: .7; }
+.time { font-size: 11px; color: #49545c; text-align: right; }
+.chat textarea { display: block; width: 100%; padding: 7px 8px; font: inherit; border: 1px solid #87929d; border-radius: 4px; resize: vertical; }
+.chat textarea:focus-visible { outline: 2px solid #1f73b7; outline-offset: 2px; }
+.chat .row { align-items: flex-start; gap: 8px; margin-top: 6px; }
+.chat .action { margin: 0; text-align: right; }
+.btn:disabled, textarea:disabled { background: #e9ebed; color: #596b7a; cursor: not-allowed; }

@@ -1,0 +1,34 @@
+{
+  "trigger": {
+    "title": "[Disparo 1:1] Mensagem - conversa com a transportadora",
+    "active": false,
+    "conditions": {
+      "all": [
+        {
+          "field": "update_type",
+          "operator": "is",
+          "value": "Change"
+        },
+        {
+          "field": "current_tags",
+          "operator": "includes",
+          "value": "disparo_1a1_msg"
+        }
+      ],
+      "any": []
+    },
+    "actions": [
+      {
+        "field": "notification_webhook",
+        "value": [
+          "01JQ79WYGSXG8YP9F9NTX8BD0K",
+          "{% assign m = ticket.ticket_field_CAMPO_MSG_ID | split: '|' %}\n{\n  \"destination\": {\n    \"integrationId\": \"68dae0b5c37463e49a2806ca\",\n    \"destinationId\": \"{{m[0]}}\"\n  },\n  \"author\": {\n    \"role\": \"appMaker\"\n  },\n  \"message\": {\n    \"type\": \"text\",\n    \"text\": \"{{m[1]}}\"\n  }\n}"
+        ]
+      },
+      {
+        "field": "remove_tags",
+        "value": "disparo_1a1_msg"
+      }
+    ]
+  }
+}

@@ -91,15 +91,6 @@ test('merge recusado: origem resolvida ou job com falha', async () => {
   const f = world([tk(1), ret()], { job: 'failed' });
   await assert.rejects(D.merge(1, 2, [], f.get, f.send, wait), /recusou/);
 });
-test('copia só mensagens novas, como nota interna', async () => {
-  const msgs = [{ author: 'A', text: 'um' }, { author: 'B', text: 'dois' }, { author: 'A', text: 'três' }];
-  const comments = [{ public: true, body: 'Ref.: #2 até a mensagem 3' }, { public: false, body: 'Ref.: #2 até a mensagem 2' }];
-  const w = world([tk(1), ret()], { comments });
-  assert.equal(await D.copyReplies(1, 2, msgs, w.get, w.send), 1);
-  const c = w.writes[0].body.ticket.comment;
-  assert.equal(c.public, false); assert.match(c.body, /A: três\n\nRef\.: #2 até a mensagem 3/); assert.doesNotMatch(c.body, /dois/);
-  assert.equal(await D.copyReplies(1, 2, msgs.slice(0, 2), w.get, w.send), 0);
-});
 test('texto da prévia é igual ao registrado pelos gatilhos', () => {
   for (const k of Object.keys(D.TEMPLATES)) {
     const t = JSON.parse(fs.readFileSync(__dirname + '/../gatilhos/' + k + '.json')).trigger;

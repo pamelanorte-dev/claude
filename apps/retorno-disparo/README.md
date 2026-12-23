@@ -10,7 +10,7 @@ O que o app grava:
   pelo telefone, quando o ticket está resolvido ou fechado, ou com pedido digitado e não salvo.
 - **Disparar ativo:** nota interna, campo de dados e tag que aciona o gatilho de envio. Se o gatilho não rodar, desfaz e avisa.
 - **Juntar:** o ticket de origem entra no retorno do cliente. Comentários internos, com confirmação.
-- **Copiar conversa:** mensagens da transportadora viram nota interna no ticket de origem.
+- **Conversa com a transportadora:** no ticket do cliente, lê e responde o WhatsApp do motorista, com alerta. **Anexar conversa** grava a nota interna. O envio depende do campo e do gatilho de `gatilhos/mensagem.json`, ainda não criados no Zendesk.
 - **Assumir:** atribui a resposta ao agente e ao grupo do ticket de origem.
 
 ## Disparo 1:1 no Zendesk

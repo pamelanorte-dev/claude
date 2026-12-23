@@ -2,13 +2,16 @@
   const client = ZAFClient.init();
   const logic = window.RetornoLogic;
   const dispatch = window.DispatchLogic;
+  const chat = window.ChatLogic;
   const rootEl = document.getElementById('root');
   const app = document.getElementById('app');
   const panel = document.getElementById('dispatch');
+  const chatsEl = document.getElementById('chats');
   let F = null;
   const PAGE = 5;
   const AMBIGUOUS = 'Outro ticket também disparou para este número. Confira se a origem é esta.';
   const REPLY_POLL_MS = 60000;
+  const CHAT_POLL_MS = 15000;
   let overrides = {};
   let run = 0;
   let notified = false;
@@ -41,6 +44,8 @@
     b.addEventListener('click', onClick);
     return b;
   }
+  // O aviso do Zendesk aceita HTML, e o texto vem de fora.
+  const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   function resize() {
     client.invoke('resize', { width: '100%', height: Math.min(rootEl.scrollHeight + 4, 780) + 'px' });
   }
@@ -51,7 +56,7 @@
   const openTicket = (id) => client.invoke('routeTo', 'ticket', id);
 
   // Botão com confirmação na própria tela e proteção contra clique duplo.
-  function confirmAction(label, question, action, doneText) {
+  function confirmAction(label, question, action, doneText, repeat) {
     const box = el('div', 'action');
     const start = () => box.replaceChildren(button(label, ask, 'btn'));
     const ask = () => {
@@ -61,6 +66,7 @@
         try {
           const text = await action();
           box.replaceChildren(el('p', 'ok', text || doneText));
+          if (repeat) setTimeout(() => { start(); resize(); }, 4000);
         } catch (e) {
           console.error(label, e);
           box.replaceChildren(el('p', 'error', errorText(e, 'Não foi possível concluir. Confira o ticket antes de repetir.')), button('Voltar', start));
@@ -101,22 +107,6 @@
     return c;
   }
 
-  async function readConversation() {
-    const list = (await client.get('ticket.conversation'))['ticket.conversation'];
-    if (!Array.isArray(list)) throw new Error('Não foi possível ler a conversa deste ticket.');
-    return list.map((m) => {
-      const msg = m.message || {};
-      const role = m.author && m.author.role;
-      const internal = m.channel && m.channel.name === 'internal';
-      // Fica na lista vazio, para a contagem de mensagens já copiadas não mudar.
-      if (internal || role === 'system' || role === 'trigger') return { author: '', text: '' };
-      let text = String(msg.content || '');
-      if (/html/.test(msg.contentType || '')) text = new DOMParser().parseFromString(text, 'text/html').body.textContent;
-      const files = (m.attachments || []).map((a) => '[anexo: ' + (a.filename || a.contentUrl || 'arquivo') + ']');
-      return { author: (m.author && m.author.name) || 'Sem nome', text: [text.trim()].concat(files).filter(Boolean).join(' ') };
-    });
-  }
-
   function renderOtherParty(r) {
     const carrier = r.kind === 'transportadora';
     const head = el('div', 'banner ' + (carrier ? 'sure' : 'maybe'));
@@ -128,15 +118,7 @@
     );
     if (r.ambiguous) head.append(el('div', 'warn', AMBIGUOUS));
     const nodes = [head, button('Abrir o ticket de origem #' + r.origin.id, () => openTicket(r.origin.id))];
-    if (carrier) {
-      nodes.push(
-        el('p', 'muted', 'Não junte este ticket ao do cliente: copie a conversa como nota interna.'),
-        confirmAction('Copiar conversa para #' + r.origin.id, 'As mensagens novas vão como nota interna para o #' + r.origin.id + '.', async () => {
-          const n = await dispatch.copyReplies(r.origin.id, r.ticketId, await readConversation(), get, send);
-          return n ? n + (n === 1 ? ' mensagem copiada.' : ' mensagens copiadas.') : 'Nenhuma mensagem nova para copiar.';
-        })
-      );
-    }
+    if (carrier) nodes.push(el('p', 'muted', 'Converse e anexe pelo ticket de origem. Não junte este ticket ao do cliente.'));
     nodes.push(button('Atualizar', load));
     show(...nodes);
   }
@@ -310,7 +292,7 @@
       const { previous } = await dispatch.request(ticketId, data, fieldId, get, send, new Date());
       const sent = await dispatch.confirmSent(ticketId, data.template, previous, fieldId, get, send, wait);
       if (!sent) throw new Error('O disparo NÃO foi enviado: o gatilho de envio não rodou. Avise a administração do Zendesk.');
-      await renderDispatch(el('p', 'ok', 'Disparo encaminhado para ' + data.phone + '. A resposta aparece aqui embaixo.'));
+      await renderDispatch(el('p', 'ok', 'Disparo encaminhado para ' + data.phone + '. A resposta aparece aqui.'));
     } catch (e) {
       console.error('Falha no disparo', e);
       panel.replaceChildren(el('p', 'error', errorText(e, 'Não foi possível confirmar o disparo. Confira as notas do ticket antes de repetir.')), button('Voltar', () => renderDispatch()));
@@ -318,20 +300,153 @@
     }
   }
 
-  async function takeOver(returnId, box) {
+  async function takeOver(returnId, box, stay) {
     try {
       const me = (await client.get('currentUser'))['currentUser'];
       const origin = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
       const change = { assignee_id: me.id };
       if (origin.group_id) change.group_id = origin.group_id;
       await send('PUT', '/api/v2/tickets/' + returnId + '.json', { ticket: change });
-      openTicket(returnId);
+      if (!stay) openTicket(returnId);
       box.replaceWith(el('span', 'ok', 'Assumido por você'));
     } catch (e) {
       console.error('Falha ao assumir', e);
       box.replaceWith(el('span', 'error', errorText(e, 'Não foi possível assumir.')));
     }
     resize();
+  }
+
+  // ---- Conversa com a transportadora ----
+  const chats = new Map();
+
+  function updateChats(contacts, returns) {
+    contacts.forEach((c) => {
+      let box = chats.get(c.key);
+      if (!box) {
+        box = createChat(c);
+        chats.set(c.key, box);
+        chatsEl.append(box.node);
+      }
+      box.contact = c;
+      box.setReturns(returns.filter((t) => t.phoneKey === c.key));
+    });
+  }
+
+  function createChat(contact) {
+    const node = el('div', 'chat');
+    const head = el('div', 'row');
+    const links = el('div', 'meta');
+    const list = el('div', 'messages');
+    const status = el('p', 'muted');
+    const text = el('textarea');
+    const sendBtn = button('Enviar', submit, 'btn');
+    const pending = [];
+    const box = { node, contact, setReturns };
+    let returns = [];
+    let messages = [];
+    let known = null;
+    let timer;
+    text.rows = 2;
+    text.placeholder = 'Mensagem para ' + contact.name;
+    text.setAttribute('aria-label', text.placeholder);
+    // Enter envia, Shift+Enter quebra a linha, como na conversa do Zendesk.
+    text.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    });
+    head.append(el('strong', null, '🚚 ' + contact.name), el('span', 'meta', contact.phone));
+    const actions = el('div', 'row');
+    actions.append(sendBtn, confirmAction('Anexar conversa', 'A conversa vai como nota interna para este ticket.', async () => {
+      await refresh();
+      const n = await chat.attach(ticketId, box.contact, messages, get, send);
+      return n ? n + (n === 1 ? ' mensagem anexada.' : ' mensagens anexadas.') : 'Nada novo para anexar.';
+    }, null, true));
+    node.append(head, links, list, status, text, actions);
+    paint();
+
+    function setReturns(next) {
+      const changed = next.map((t) => t.id + t.status + t.assignee_id).join() !== returns.map((t) => t.id + t.status + t.assignee_id).join();
+      returns = next;
+      if (changed) paintLinks();
+      if (!timer) loop();
+    }
+    function paintLinks() {
+      links.replaceChildren(...returns.slice(0, 1).flatMap((t) => {
+        const out = [button('Ticket da conversa #' + t.id, () => openTicket(t.id))];
+        if (dispatch.IN_PROGRESS.includes(t.status) && !t.assignee_id) {
+          const b = button('Assumir', () => { b.disabled = true; takeOver(t.id, b, true); }, 'link gap');
+          out.push(b);
+        }
+        return out;
+      }));
+    }
+    function paint(error) {
+      const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+      const bubble = (m, cls) => {
+        const b = el('div', 'bubble ' + (m.mine ? 'mine' : 'theirs') + (cls || ''));
+        b.append(el('div', null, m.text), el('div', 'time', cls ? (m.late ? 'Sem confirmação no WhatsApp' : 'Enviando…')
+          : new Date(m.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })));
+        return b;
+      };
+      list.replaceChildren(...messages.map((m) => bubble(m)), ...pending.map((m) => bubble(m, ' pending')));
+      if (atEnd) list.scrollTop = list.scrollHeight;
+      const open = chat.windowOpen(messages, Date.now());
+      text.disabled = !open;
+      sendBtn.disabled = !open || box.sending;
+      status.className = error ? 'error' : 'muted';
+      status.textContent = error || (open ? '' : messages.some((m) => !m.mine)
+        ? 'Passaram 24h da última resposta. Faça um novo disparo para continuar.'
+        : 'Aguardando a primeira resposta para liberar a conversa.');
+      resize();
+    }
+    async function refresh() {
+      if (returns.length) messages = await chat.readMessages(returns.map((t) => t.id), box.contact.since, get);
+      const now = Date.now();
+      // Tira da fila o que já apareceu na conversa.
+      const used = new Set();
+      for (let i = 0; i < pending.length; i++) {
+        const hit = messages.find((m) => m.mine && !used.has(m.id) && m.text.trim() === pending[i].text && Date.parse(m.at) >= pending[i].sentAt - 60000);
+        if (hit) { used.add(hit.id); pending.splice(i--, 1); } else if (now - pending[i].sentAt > 60000) pending[i].late = true;
+      }
+      const theirs = messages.filter((m) => !m.mine);
+      const fresh = known ? theirs.filter((m) => !known.has(m.id)) : [];
+      if (fresh.length) {
+        client.invoke('notify', '🚚 ' + box.contact.name + ' respondeu (ticket #' + ticketId + '): ' + escapeHtml(fresh[fresh.length - 1].text.slice(0, 120)), 'notice', 10000);
+      }
+      known = new Set(theirs.map((m) => m.id));
+      paint();
+    }
+    async function loop() {
+      clearTimeout(timer);
+      try { await refresh(); } catch (e) {
+        console.error('Falha ao ler a conversa', e);
+        paint('Não foi possível atualizar a conversa. Tentando de novo.');
+      }
+      const last = messages.length ? messages[messages.length - 1].at : box.contact.last;
+      const idle = Date.now() - Date.parse(last) > 864e5;
+      timer = setTimeout(loop, idle ? 600000 : document.hidden || !returns.length ? REPLY_POLL_MS : CHAT_POLL_MS);
+    }
+    async function submit() {
+      const value = text.value.trim();
+      if (!value || box.sending || text.disabled) return;
+      box.sending = true;
+      const item = { mine: true, text: value, sentAt: Date.now() };
+      pending.push(item);
+      text.value = '';
+      paint();
+      let error;
+      try {
+        await chat.sendText(ticketId, box.contact.phone, value, F.message, get, send, wait);
+      } catch (e) {
+        console.error('Falha ao enviar', e);
+        pending.splice(pending.indexOf(item), 1);
+        if (!text.value) text.value = value;
+        error = errorText(e, 'Não foi possível confirmar o envio. Confira a conversa antes de repetir.');
+      }
+      box.sending = false;
+      paint(error);
+      if (!error) loop();
+    }
+    return box;
   }
 
   // Mostra o botão, o último disparo e as respostas recebidas.
@@ -346,7 +461,10 @@
       if (last) {
         nodes.push(el('p', 'muted', 'Último disparo: ' + new Date(last.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) +
           ' para ' + (last.kind === 'cliente' ? 'o cliente' : last.name) + ' ' + last.phone));
-        const returns = await dispatch.listReturns(ticket, fieldId, F.linked, get);
+        const all = await dispatch.listReturns(ticket, fieldId, F.linked, get);
+        const carriers = chat.contacts(ticket, fieldId);
+        updateChats(carriers, all);
+        const returns = all.filter((t) => !carriers.some((c) => c.key === t.phoneKey));
         const list = el('ul');
         returns.forEach((t) => {
           const row = el('li', 'card row');
@@ -357,7 +475,8 @@
           } else row.append(el('span', 'status ' + t.status, logic.STATUS[t.status]));
           list.append(row);
         });
-        nodes.push(returns.length ? list : el('p', 'muted', 'Nenhuma resposta ainda.'));
+        if (returns.length) nodes.push(list);
+        else if (last.kind === 'cliente') nodes.push(el('p', 'muted', 'Nenhuma resposta ainda.'));
         if (seenReturns && returns.some((t) => !seenReturns.has(t.id))) {
           client.invoke('notify', 'Responderam ao disparo ativo deste ticket: #' + returns[0].id, 'notice');
         }
