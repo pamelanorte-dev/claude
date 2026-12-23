@@ -3,14 +3,14 @@
 App lateral do Zendesk. Quando o ticket tem a tag `whatsapp_ativo_cx` ou `whatsapp_ativo_tdv`,
 mostra os outros tickets do mesmo pedido, com status, grupo e responsável.
 
-**Versão 0.6.0.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
+**Versão 0.7.0.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
 
 O que o app grava:
 - **Cliente voltou:** uma vez por ticket, a tag `cliente_voltou` e uma nota interna. Não grava quando a relação é só
   pelo telefone, quando o ticket está resolvido ou fechado, ou com pedido digitado e não salvo.
 - **Disparar ativo:** nota interna, campo de dados e tag que aciona o gatilho de envio. Se o gatilho não rodar, desfaz e avisa.
 - **Juntar:** o ticket de origem entra no retorno do cliente. Comentários internos, com confirmação.
-- **Conversa com a transportadora:** no ticket do cliente, lê e responde o WhatsApp do motorista, com alerta. **Anexar conversa** grava a nota interna. O envio usa o campo `Disparo 1:1 - Mensagem` e o gatilho de `gatilhos/mensagem.json`.
+- **Conversa com a transportadora:** no ticket do cliente, lê e responde o WhatsApp do motorista, com alerta. **Anexar conversa** grava a nota interna. O ticket da transportadora recebe a tag `retorno_transportadora` e uma nota apontando a origem. O envio usa o campo `Disparo 1:1 - Mensagem` e o gatilho de `gatilhos/mensagem.json`.
 - **Assumir:** atribui a resposta ao agente e ao grupo do ticket de origem.
 
 ## Disparo 1:1 no Zendesk
@@ -41,7 +41,7 @@ Ficam fora da lista os tickets criados só para o disparo e as conversas paralel
 
 ## Instalar
 Central de Administração > Aplicativos e integrações > Aplicativos de suporte > Carregar app privado,
-com o arquivo `dist/retorno-disparo-0.6.0.zip`. Restrinja aos grupos do piloto.
+com o arquivo `dist/retorno-disparo-0.7.0.zip`. Restrinja aos grupos do piloto.
 
 ## Gatilho de lembrete
 Cobre quem está com o painel de apps fechado. Criar em Objetos e regras > Gatilhos de ticket.
@@ -76,6 +76,8 @@ Cobre quem está com o painel de apps fechado. Criar em Objetos e regras > Gatil
 - "Encaminhado" quer dizer que o gatilho rodou, não que o WhatsApp entregou.
 - A resposta é ligada à origem por `child_of` ou, se faltar, pelo telefone do disparo mais recente (até 7 dias).
 - Se já houver conversa aberta com o mesmo número, a resposta cai nela e não é reconhecida como retorno.
+
+- Em tickets ainda com o robô ("Agente de IA") o Zendesk não mostra apps: a nota de retorno é gravada a partir do ticket de origem.
 
 ## Testar
 `node --test test/*.test.js`

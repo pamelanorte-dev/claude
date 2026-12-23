@@ -2,6 +2,7 @@
 (function (root) {
   const Dispatch = typeof module !== 'undefined' && module.exports ? require('./dispatch.js') : root.DispatchLogic;
   const TAG = Dispatch.TAG + 'msg';
+  const RETURN_TAG = 'retorno_transportadora';
   const DAY = 864e5;
   const MAX_TEXT = 1000;
 
@@ -85,6 +86,21 @@
     throw new Error('A mensagem NÃO foi enviada: o gatilho de envio não rodou. Avise a administração do Zendesk.');
   }
 
+  // Avisa, no ticket da transportadora, de qual ticket de cliente saiu o disparo.
+  // Nota e tag vão juntas: ou entram as duas, ou nenhuma, e a próxima checagem tenta de novo.
+  async function noteReturn(returnId, originId, contact, get, send) {
+    const url = '/api/v2/tickets/' + returnId + '.json';
+    const ticket = (await get(url)).ticket;
+    if (ticket.tags.includes(RETURN_TAG) || !Dispatch.IN_PROGRESS.includes(ticket.status)) return false;
+    await send('PUT', url, { ticket: {
+      safe_update: true, updated_stamp: ticket.updated_at,
+      tags: ticket.tags.concat(RETURN_TAG),
+      comment: { public: false, body: '🚚 Retorno de disparo ativo. ' + contact.name + ' está respondendo ao disparo feito no ticket #' + originId +
+        (contact.order ? ', pedido ' + contact.order : '') + '.\nAcompanhe e responda pelo ticket #' + originId + '. Não junte este ticket ao do cliente.' }
+    } });
+    return true;
+  }
+
   // Anexa como nota interna só o que ainda não foi anexado.
   async function attach(ticketId, contact, messages, get, send) {
     const ticket = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
@@ -105,7 +121,7 @@
     return fresh.length;
   }
 
-  const api = { TAG, contacts, readMessages, windowOpen, escapeText, sendText, attach };
+  const api = { TAG, contacts, readMessages, windowOpen, escapeText, sendText, noteReturn, RETURN_TAG, attach };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ChatLogic = api;
 })(this);

@@ -12,6 +12,7 @@
   const AMBIGUOUS = 'Outro ticket também disparou para este número. Confira se a origem é esta.';
   const REPLY_POLL_MS = 60000;
   const CHAT_POLL_MS = 15000;
+  const FAST_POLL_MS = 20000;
   let overrides = {};
   let run = 0;
   let notified = false;
@@ -121,6 +122,7 @@
     if (carrier) nodes.push(el('p', 'muted', 'Converse e anexe pelo ticket de origem. Não junte este ticket ao do cliente.'));
     nodes.push(button('Atualizar', load));
     show(...nodes);
+    if (carrier) noteReturn(r.ticketId, r.origin.id, r.entry);
   }
 
   function render(r) {
@@ -318,6 +320,19 @@
 
   // ---- Conversa com a transportadora ----
   const chats = new Map();
+  const notedReturns = new Set();
+
+  // Falha aqui não atrapalha a conversa: a próxima checagem tenta de novo.
+  async function noteReturn(returnId, originId, contact) {
+    if (notedReturns.has(returnId)) return;
+    notedReturns.add(returnId);
+    try {
+      await chat.noteReturn(returnId, originId, contact, get, send);
+    } catch (e) {
+      console.warn('Nota de retorno não gravada', returnId, e);
+      notedReturns.delete(returnId);
+    }
+  }
 
   function updateChats(contacts, returns) {
     contacts.forEach((c) => {
@@ -328,7 +343,9 @@
         chatsEl.append(box.node);
       }
       box.contact = c;
-      box.setReturns(returns.filter((t) => t.phoneKey === c.key));
+      const mine = returns.filter((t) => t.phoneKey === c.key);
+      box.setReturns(mine);
+      mine.filter((t) => dispatch.IN_PROGRESS.includes(t.status)).forEach((t) => noteReturn(t.id, ticketId, c));
     });
   }
 
@@ -454,6 +471,7 @@
     const nodes = message instanceof Node ? [message] : [];
     nodes.push(button('Disparar ativo', openForm, 'btn'));
     let again = false;
+    let delay = REPLY_POLL_MS;
     try {
       const ticket = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
       if (ticket.status === 'closed') return panel.replaceChildren();
@@ -482,6 +500,8 @@
         }
         seenReturns = new Set(returns.map((t) => t.id));
         again = Date.now() - Date.parse(last.at) < 864e5;
+        // Logo após o disparo, procura a resposta mais vezes.
+        if (!all.some((t) => t.phoneKey === dispatch.phoneKey(last.phone)) && Date.now() - Date.parse(last.at) < 15 * 60000) delay = FAST_POLL_MS;
       }
     } catch (e) {
       console.error('Falha ao ver respostas', e);
@@ -491,7 +511,7 @@
     panel.replaceChildren(...nodes);
     resize();
     clearTimeout(renderDispatch.timer);
-    if (again) renderDispatch.timer = setTimeout(poll, REPLY_POLL_MS);
+    if (again) renderDispatch.timer = setTimeout(poll, delay);
   }
   function poll() {
     // Não mexe na tela com o formulário aberto nem consulta com a aba escondida.

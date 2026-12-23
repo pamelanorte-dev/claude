@@ -53,3 +53,13 @@ test('anexar: nota interna só com o que é novo', async () => {
   assert.equal(await C.attach(1, contact, messages.concat({ at: '2026-12-23T12:03:00Z', mine: false, text: 'três' }), get, send), 1);
   assert.doesNotMatch(writes[1].body, /dois/);
 });
+
+test('nota no ticket da transportadora: uma vez, interna, com a origem', async () => {
+  const t = { id: 2, status: 'new', tags: ['a'], updated_at: 'u' }; const writes = [];
+  const get = async () => ({ ticket: structuredClone(t) });
+  const send = async (m, u, b) => { writes.push(b.ticket); t.tags = b.ticket.tags; };
+  assert.equal(await C.noteReturn(2, 1, contact, get, send), true);
+  assert.equal(await C.noteReturn(2, 1, contact, get, send), false);
+  assert.equal(writes.length, 1); assert.equal(writes[0].comment.public, false);
+  assert.match(writes[0].comment.body, /ticket #1, pedido 12345678/); assert.deepEqual(t.tags, ['a', C.RETURN_TAG]);
+});
