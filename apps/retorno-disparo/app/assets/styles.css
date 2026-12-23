@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #2f3941; background: #fff; }
-#app { max-height: 600px; overflow-y: auto; }
+#root { max-height: 780px; overflow-y: auto; }
 p { margin: 8px 0; }
 ul { list-style: none; margin: 8px 0; padding: 0; }
 .banner { padding: 10px 12px; border-radius: 4px; border: 1px solid; }
@@ -22,3 +22,15 @@ ul { list-style: none; margin: 8px 0; padding: 0; }
 .status.open { background: #c72a1c; color: #fff; }
 .status.pending { background: #1f5f96; color: #fff; }
 .status.hold { background: #2f3941; color: #fff; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+#dispatch:not(:empty) { margin-top: 12px; padding-top: 12px; border-top: 1px solid #c2c8cc; }
+#dispatch > .btn, .action { margin: 6px 0; }
+.btn { background: #1f73b7; color: #fff; border: 0; border-radius: 4px; padding: 7px 12px; font: inherit; font-weight: 600; cursor: pointer; }
+.btn:hover { background: #144a75; }
+.btn:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #1f73b7; outline-offset: 2px; }
+.gap { margin-left: 12px; }
+.ok { color: #186146; }
+.kinds { display: flex; gap: 16px; margin-bottom: 8px; }
+.field { display: block; margin: 8px 0; font-weight: 600; }
+.field input, .field select { display: block; width: 100%; margin-top: 4px; padding: 7px 8px; font: inherit; font-weight: 400; border: 1px solid #87929d; border-radius: 4px; background: #fff; }
+.preview { white-space: pre-wrap; background: #f3f4f6; border-radius: 4px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; }

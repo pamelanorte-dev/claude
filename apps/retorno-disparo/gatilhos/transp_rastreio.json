@@ -1,0 +1,45 @@
+{
+  "trigger": {
+    "title": "[Disparo 1:1] Envio - transp_rastreio",
+    "active": false,
+    "conditions": {
+      "all": [
+        {
+          "field": "update_type",
+          "operator": "is",
+          "value": "Change"
+        },
+        {
+          "field": "current_tags",
+          "operator": "includes",
+          "value": "disparo_1a1_transp_rastreio"
+        }
+      ],
+      "any": []
+    },
+    "actions": [
+      {
+        "field": "notification_webhook",
+        "value": [
+          "01JQ79WYGSXG8YP9F9NTX8BD0K",
+          "{% assign d = ticket.ticket_field_CAMPO_ID | split: ';' | first | split: '|' %}\n{\n  \"destination\": {\n    \"integrationId\": \"68dae0b5c37463e49a2806ca\",\n    \"destinationId\": \"{{d[0]}}\"\n  },\n  \"author\": {\n    \"role\": \"appMaker\"\n  },\n  \"messageSchema\": \"whatsapp\",\n  \"message\": {\n    \"type\": \"template\",\n    \"template\": {\n      \"name\": \"fluxo_fornecedor_monitoramento_rastreio_v2_130826\",\n      \"language\": {\n        \"policy\": \"deterministic\",\n        \"code\": \"pt_BR\"\n      },\n      \"components\": [\n        {\n          \"type\": \"body\",\n          \"parameters\": [\n            {\n              \"type\": \"text\",\n              \"text\": \"{{d[1]}}\"\n            },\n            {\n              \"type\": \"text\",\n              \"text\": \"{{d[2]}}\"\n            }\n          ]\n        }\n      ]\n    }\n  }\n}"
+        ]
+      },
+      {
+        "field": "notification_webhook",
+        "value": [
+          "01JT9AGPM9GZ3KAN5QWW07CK1Y",
+          "{% assign d = ticket.ticket_field_CAMPO_ID | split: ';' | first | split: '|' %}\n{\n  \"custom_object_record\": {\n    \"custom_object_fields\": {\n      \"customer_phone\": \"{{d[0]}}\",\n      \"customer_name\": \"{{d[1]}}\",\n      \"agent_id\": \"{{ticket.assignee.id}}\",\n      \"ticket_id\": \"{{ticket.id}}\",\n      \"ultimate_integration_id\": \"68dae0b5c37463e49a2806ca\",\n      \"name_template\": \"fluxo_fornecedor_monitoramento_rastreio_v2_130826\",\n      \"template_text\": \"Olá, {{d[1]}}. Aqui é a equipe de assistência da MadeiraMadeira.\\n\\nEstamos acompanhando a solicitação em aberto para o pedido {{d[2]}} e precisamos do seu apoio para seguir com o atendimento.\\n\\nPor favor, nos envie os dados e o link de rastreio referentes a este envio. Se preferir, pode enviar os dados respondendo a esta mensagem.\"\n    },\n    \"name\": \"Disparo 1:1 ticket {{ticket.id}} para {{d[0]}}\"\n  }\n}"
+        ]
+      },
+      {
+        "field": "remove_tags",
+        "value": "disparo_1a1_transp_rastreio"
+      },
+      {
+        "field": "current_tags",
+        "value": "disparo_1a1_enviado"
+      }
+    ]
+  }
+}

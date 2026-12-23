@@ -1,0 +1,45 @@
+{
+  "trigger": {
+    "title": "[Disparo 1:1] Envio - cliente_retomada",
+    "active": false,
+    "conditions": {
+      "all": [
+        {
+          "field": "update_type",
+          "operator": "is",
+          "value": "Change"
+        },
+        {
+          "field": "current_tags",
+          "operator": "includes",
+          "value": "disparo_1a1_cliente_retomada"
+        }
+      ],
+      "any": []
+    },
+    "actions": [
+      {
+        "field": "notification_webhook",
+        "value": [
+          "01JQ79WYGSXG8YP9F9NTX8BD0K",
+          "{% assign d = ticket.ticket_field_CAMPO_ID | split: ';' | first | split: '|' %}\n{\n  \"destination\": {\n    \"integrationId\": \"68dae0b5c37463e49a2806ca\",\n    \"destinationId\": \"{{d[0]}}\"\n  },\n  \"author\": {\n    \"role\": \"appMaker\"\n  },\n  \"messageSchema\": \"whatsapp\",\n  \"message\": {\n    \"type\": \"template\",\n    \"template\": {\n      \"name\": \"n1_generico_retomada_atendimentos\",\n      \"language\": {\n        \"policy\": \"deterministic\",\n        \"code\": \"pt_BR\"\n      },\n      \"components\": [\n        {\n          \"type\": \"body\",\n          \"parameters\": []\n        }\n      ]\n    }\n  }\n}"
+        ]
+      },
+      {
+        "field": "notification_webhook",
+        "value": [
+          "01JT9AGPM9GZ3KAN5QWW07CK1Y",
+          "{% assign d = ticket.ticket_field_CAMPO_ID | split: ';' | first | split: '|' %}\n{\n  \"custom_object_record\": {\n    \"custom_object_fields\": {\n      \"customer_phone\": \"{{d[0]}}\",\n      \"customer_name\": \"{{d[1]}}\",\n      \"agent_id\": \"{{ticket.assignee.id}}\",\n      \"ticket_id\": \"{{ticket.id}}\",\n      \"ultimate_integration_id\": \"68dae0b5c37463e49a2806ca\",\n      \"name_template\": \"n1_generico_retomada_atendimentos\",\n      \"template_text\": \"Olá! Tudo bem? Aqui é da MadeiraMadeira.\\n\\nComeçamos a conversar, mas não conseguimos finalizar o nosso papo. Estou passando para informar que estou à disposição para retomar nossa conversa.\\n\\nPosso te ajudar com algo hoje?\"\n    },\n    \"name\": \"Disparo 1:1 ticket {{ticket.id}} para {{d[0]}}\"\n  }\n}"
+        ]
+      },
+      {
+        "field": "remove_tags",
+        "value": "disparo_1a1_cliente_retomada"
+      },
+      {
+        "field": "current_tags",
+        "value": "disparo_1a1_enviado"
+      }
+    ]
+  }
+}

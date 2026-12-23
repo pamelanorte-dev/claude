@@ -6,6 +6,9 @@
   "location": {
     "support": { "ticket_sidebar": { "url": "assets/iframe.html", "flexible": true } }
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
+  "parameters": [
+    { "name": "dispatchFieldId", "type": "text", "required": false }
+  ],
   "frameworkVersion": "2.0"
 }

@@ -1,15 +1,33 @@
 (function () {
   const client = ZAFClient.init();
   const logic = window.RetornoLogic;
+  const dispatch = window.DispatchLogic;
+  const rootEl = document.getElementById('root');
   const app = document.getElementById('app');
-  const STATUS = logic.STATUS;
+  const panel = document.getElementById('dispatch');
+  const F = logic.CONFIG.fields;
   const PAGE = 5;
+  const REPLY_POLL_MS = 60000;
   let overrides = {};
   let run = 0;
   let notified = false;
   let noting = false;
+  let fieldId = '';
+  let ticketId = null;
+  let seenReturns = null;
 
-  // textContent em tudo: nome e assunto vêm do cliente.
+  const get = (url) => client.request({ url, type: 'GET', dataType: 'json' });
+  const send = (type, url, body) =>
+    client.request({ url, type, contentType: 'application/json', data: JSON.stringify(body) });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function errorText(e, fallback) {
+    if (e instanceof Error) return e.message;
+    if (e && e.status === 409) return 'O ticket foi alterado agora há pouco. Tente de novo.';
+    if (e && e.status === 403) return 'Você não tem permissão para esta ação.';
+    return fallback;
+  }
+  // textContent em tudo: nome, assunto e mensagens vêm de fora.
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -22,34 +40,107 @@
     b.addEventListener('click', onClick);
     return b;
   }
+  function resize() {
+    client.invoke('resize', { width: '100%', height: Math.min(rootEl.scrollHeight + 4, 780) + 'px' });
+  }
   function show(...nodes) {
     app.replaceChildren(...nodes);
     resize();
   }
-  function resize() {
-    client.invoke('resize', { width: '100%', height: Math.min(app.scrollHeight + 4, 600) + 'px' });
+  const openTicket = (id) => client.invoke('routeTo', 'ticket', id);
+
+  // Botão com confirmação na própria tela e proteção contra clique duplo.
+  function confirmAction(label, question, action, doneText) {
+    const box = el('div', 'action');
+    const start = () => box.replaceChildren(button(label, ask, 'btn'));
+    const ask = () => {
+      const yes = button('Confirmar', async () => {
+        box.replaceChildren(el('p', 'muted', 'Processando…'));
+        resize();
+        try {
+          const text = await action();
+          box.replaceChildren(el('p', 'ok', text || doneText));
+        } catch (e) {
+          console.error(label, e);
+          box.replaceChildren(el('p', 'error', errorText(e, 'Não foi possível concluir. Confira o ticket antes de repetir.')), button('Voltar', start));
+        }
+        resize();
+      }, 'btn');
+      box.replaceChildren(el('p', null, question), yes, button('Cancelar', () => { start(); resize(); }, 'link gap'));
+      resize();
+    };
+    start();
+    return box;
   }
 
-  function card(t) {
+  function card(t, r) {
     const c = el('li', 'card');
     const top = el('div', 'row');
-    top.append(
-      button('#' + t.id, () => client.invoke('routeTo', 'ticket', t.id), 'link strong'),
-      el('span', 'status ' + t.status, STATUS[t.status] || t.status)
-    );
+    top.append(button('#' + t.id, () => openTicket(t.id), 'link strong'), el('span', 'status ' + t.status, logic.STATUS[t.status] || t.status));
     c.append(top, el('div', 'subject', t.subject));
     const date = new Date(t.createdAt).toLocaleDateString('pt-BR');
     c.append(el('div', 'meta', [date, t.group || 'Sem grupo', t.assignee || 'Sem responsável'].join(' · ')));
     if (t.otherRequester) {
       c.append(el('div', 'warn', 'Outro cadastro: ' + (t.requester || 'nome não disponível') + '. Confira se é o mesmo cliente.'));
     }
+    if (t.isOrigin) {
+      c.append(el('div', 'meta', 'Origem do disparo'));
+      if (!r.inProgress) return c;
+      if (dispatch.IN_PROGRESS.includes(t.status)) {
+        c.append(confirmAction('Juntar neste ticket',
+          'O #' + t.id + (t.assignee ? ' (' + t.assignee + ')' : '') + ' será fechado e a conversa segue aqui. Não dá para desfazer.',
+          async () => (await dispatch.merge(t.id, r.ticketId, [F.pai, F.filho], get, send, wait))
+            ? 'Pronto: #' + t.id + ' juntado neste ticket.'
+            : 'O Zendesk ainda está processando o merge. Confira em instantes.'));
+      } else {
+        c.append(el('div', 'meta', 'Já resolvido ou fechado: não dá para juntar.'));
+      }
+    }
     return c;
   }
 
-  function render(r) {
-    if (r.state === 'not_return') {
-      return show(el('p', 'muted', 'Este ticket não é retorno de disparo ativo.'));
+  async function readConversation() {
+    const list = (await client.get('ticket.conversation'))['ticket.conversation'];
+    if (!Array.isArray(list)) throw new Error('Não foi possível ler a conversa deste ticket.');
+    return list.map((m) => {
+      const msg = m.message || {};
+      const role = m.author && m.author.role;
+      const internal = m.channel && m.channel.name === 'internal';
+      // Fica na lista vazio, para a contagem de mensagens já copiadas não mudar.
+      if (internal || role === 'system' || role === 'trigger') return { author: '', text: '' };
+      let text = String(msg.content || '');
+      if (/html/.test(msg.contentType || '')) text = new DOMParser().parseFromString(text, 'text/html').body.textContent;
+      const files = (m.attachments || []).map((a) => '[anexo: ' + (a.filename || a.contentUrl || 'arquivo') + ']');
+      return { author: (m.author && m.author.name) || 'Sem nome', text: [text.trim()].concat(files).filter(Boolean).join(' ') };
+    });
+  }
+
+  function renderOtherParty(r) {
+    const carrier = r.kind === 'transportadora';
+    const head = el('div', 'banner ' + (carrier ? 'sure' : 'maybe'));
+    head.append(
+      el('strong', null, carrier ? 'Resposta da transportadora' : 'Resposta a um disparo'),
+      el('div', null, carrier
+        ? r.entry.name + (r.entry.order ? ', pedido ' + r.entry.order : '')
+        : 'O telefone não bate com os disparos do ticket de origem. Confira quem respondeu.')
+    );
+    const nodes = [head, button('Abrir o ticket de origem #' + r.origin.id, () => openTicket(r.origin.id))];
+    if (carrier) {
+      nodes.push(
+        el('p', 'muted', 'Não junte este ticket ao do cliente: copie a conversa como nota interna.'),
+        confirmAction('Copiar conversa para #' + r.origin.id, 'As mensagens novas vão como nota interna para o #' + r.origin.id + '.', async () => {
+          const n = await dispatch.copyReplies(r.origin.id, r.ticketId, await readConversation(), get, send);
+          return n ? n + (n === 1 ? ' mensagem copiada.' : ' mensagens copiadas.') : 'Nenhuma mensagem nova para copiar.';
+        })
+      );
     }
+    nodes.push(button('Atualizar', load));
+    show(...nodes);
+  }
+
+  function render(r) {
+    if (r.state === 'not_return') return show();
+    if (r.state === 'other_party') return renderOtherParty(r);
     const order = r.orders.pai || r.orders.filho;
     const refresh = button('Buscar de novo', load);
     if (r.state === 'none') {
@@ -62,24 +153,28 @@
     }
 
     const n = r.tickets.length;
-    const byOrder = r.match === 'pedido';
+    const sure = r.match !== 'telefone';
     const count = n + (n === 1 ? ' outro ticket' : ' outros tickets');
-    const head = el('div', 'banner ' + (byOrder ? 'sure' : 'maybe'));
+    const about = r.match === 'pedido' ? count + ' do pedido ' + order
+      : r.match === 'origem' ? 'Resposta a um disparo ativo' : count + ' do mesmo telefone, sem confirmação pelo pedido';
+    const head = el('div', 'banner ' + (sure ? 'sure' : 'maybe'));
     head.append(
-      el('strong', null, byOrder ? 'Cliente voltou' : 'Possível relação'),
-      el('div', null, byOrder ? count + ' do pedido ' + order : count + ' do mesmo telefone, sem confirmação pelo pedido'),
+      el('strong', null, sure ? 'Cliente voltou' : 'Possível relação'),
+      el('div', null, about),
       el('div', null, r.active ? r.active + ' em andamento' : 'Nenhum em andamento')
     );
     const nodes = [head];
-    if (byOrder && r.orderSource === 'disparo') {
-      nodes.push(el('p', 'muted', 'Pedido obtido do ticket do disparo; está vazio neste ticket.'));
+    if (r.match === 'pedido' && r.orderSource !== 'ticket') {
+      nodes.push(el('p', 'muted', 'Pedido obtido do ticket ' + (r.orderSource === 'origem' ? 'de origem' : 'do disparo') + '; está vazio neste ticket.'));
     }
+    // A origem do disparo vem primeiro: é nela que o agente age.
+    const tickets = r.tickets.slice().sort((a, b) => b.isOrigin - a.isOrigin);
     const list = el('ul');
-    r.tickets.slice(0, PAGE).forEach((t) => list.append(card(t)));
+    tickets.slice(0, PAGE).forEach((t) => list.append(card(t, r)));
     nodes.push(list);
     if (n > PAGE) {
       const more = button('Ver mais ' + (n - PAGE), () => {
-        r.tickets.slice(PAGE).forEach((t) => list.append(card(t)));
+        tickets.slice(PAGE).forEach((t) => list.append(card(t, r)));
         more.remove();
         resize();
       });
@@ -89,9 +184,9 @@
     nodes.push(refresh);
     show(...nodes);
 
-    if (byOrder && !notified) {
+    if (sure && !notified) {
       notified = true;
-      client.invoke('notify', 'Cliente voltou: ' + count + ' do pedido ' + order + ', ' + r.active + ' em andamento.', 'notice');
+      client.invoke('notify', 'Cliente voltou: ' + about + ', ' + r.active + ' em andamento.', 'notice');
     }
   }
 
@@ -99,8 +194,6 @@
     // Pedido digitado e não salvo pode estar incompleto: só grava depois de salvar.
     if (noting || Object.keys(overrides).length || !logic.shouldNote(r)) return;
     noting = true;
-    const send = (type, url, body) =>
-      client.request({ url, type, contentType: 'application/json', data: JSON.stringify(body) });
     try {
       await logic.registerNote(r, send);
       app.append(el('p', 'muted', 'Nota interna registrada neste ticket.'));
@@ -116,10 +209,7 @@
     const current = ++run;
     show(el('p', 'muted', 'Buscando outros tickets…'));
     try {
-      const { ticketId } = await client.context();
-      if (!ticketId) return show(el('p', 'muted', 'Salve o ticket para buscar.'));
-      const get = (url) => client.request({ url, type: 'GET', dataType: 'json' });
-      const result = await logic.findRelated(ticketId, get, overrides);
+      const result = await logic.findRelated(ticketId, get, overrides, fieldId);
       if (current !== run) return;
       render(result);
       await note(result);
@@ -130,10 +220,168 @@
     }
   }
 
+  // ---- Disparo 1:1 ----
+  function labeled(text, input) {
+    const l = el('label', 'field', text);
+    l.append(input);
+    return l;
+  }
+  function input(value, placeholder) {
+    const i = el('input');
+    i.value = value || '';
+    i.placeholder = placeholder || '';
+    return i;
+  }
+
+  async function openForm() {
+    panel.replaceChildren(el('p', 'muted', 'Carregando…'));
+    let ticket; let user;
+    try {
+      ticket = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
+      user = (await get('/api/v2/users/' + ticket.requester_id + '.json')).user;
+    } catch (e) {
+      panel.replaceChildren(el('p', 'error', errorText(e, 'Não foi possível abrir o disparo.')), button('Voltar', renderDispatch));
+      return resize();
+    }
+    const orderOf = (id) => logic.normalizeOrder(((ticket.custom_fields || []).find((c) => c.id === id) || {}).value);
+    const state = { kind: 'cliente' };
+    const body = el('div');
+    const kinds = el('div', 'kinds');
+    [['cliente', 'Cliente'], ['transportadora', 'Transportadora']].forEach(([k, text]) => {
+      const radio = el('input');
+      radio.type = 'radio'; radio.name = 'kind'; radio.checked = k === state.kind;
+      radio.addEventListener('change', () => { state.kind = k; fields(); });
+      const l = el('label', null);
+      l.append(radio, ' ' + text);
+      kinds.append(l);
+    });
+
+    function fields() {
+      const carrier = state.kind === 'transportadora';
+      const select = el('select');
+      Object.entries(dispatch.TEMPLATES).filter(([, t]) => t.kind === state.kind).forEach(([k, t]) => {
+        const o = el('option', null, t.label);
+        o.value = k;
+        select.append(o);
+      });
+      const phone = input(carrier ? '' : dispatch.normalizePhone(user.phone), '(41) 99999-0000');
+      phone.type = 'tel';
+      const name = input('', 'Nome que aparece na mensagem');
+      const order = input(orderOf(F.filho) || orderOf(F.pai));
+      const msg = el('p', 'error');
+      const preview = el('div', 'preview');
+      const slot = el('div');
+      const form = () => ({ template: select.value, phone: phone.value, name: carrier ? name.value : user.name, order: order.value });
+      const refresh = () => {
+        const f = form();
+        preview.textContent = dispatch.TEMPLATES[f.template].text({ name: dispatch.cleanName(f.name) || '(nome)', order: logic.normalizeOrder(f.order) || '(pedido)' });
+        msg.textContent = '';
+        review();
+        resize();
+      };
+      const review = () => slot.replaceChildren(button('Revisar disparo', () => {
+        const v = dispatch.validate(form(), user.phone, logic.normalizeOrder);
+        if (v.error) { msg.textContent = v.error; return resize(); }
+        slot.replaceChildren(
+          el('p', 'strong', 'Enviar agora para ' + (carrier ? v.data.name + ' ' : 'o cliente ') + v.data.phone + '?'),
+          button('Disparar', () => fire(v.data), 'btn'),
+          button('Cancelar', refresh, 'link gap'));
+        resize();
+      }, 'btn'));
+      [select, phone, name, order].forEach((i) => i.addEventListener('input', refresh));
+      const nodes = [labeled('Template', select), labeled('Telefone', phone)];
+      if (carrier) nodes.push(labeled('Nome da transportadora', name), labeled('Pedido', order));
+      if (ticket.status === 'solved') nodes.push(el('p', 'warn', 'Este ticket está resolvido e fecha em cerca de 1h. Se fechar antes da resposta, não será possível juntar.'));
+      body.replaceChildren(...nodes, el('div', 'muted', 'Prévia'), preview, msg, slot);
+      refresh();
+    }
+    panel.replaceChildren(el('h2', null, 'Disparar ativo'), kinds, body, button('Fechar', renderDispatch));
+    fields();
+  }
+
+  async function fire(data) {
+    const status = el('p', 'muted', 'Enviando…');
+    panel.replaceChildren(status);
+    resize();
+    try {
+      const { previous } = await dispatch.request(ticketId, data, fieldId, get, send, new Date());
+      const sent = await dispatch.confirmSent(ticketId, data.template, previous, fieldId, get, send, wait);
+      if (!sent) throw new Error('O disparo NÃO foi enviado: o gatilho de envio não rodou. Avise a administração do Zendesk.');
+      await renderDispatch(el('p', 'ok', 'Disparo encaminhado para ' + data.phone + '. A resposta aparece aqui embaixo.'));
+    } catch (e) {
+      console.error('Falha no disparo', e);
+      panel.replaceChildren(el('p', 'error', errorText(e, 'Não foi possível confirmar o disparo. Confira as notas do ticket antes de repetir.')), button('Voltar', () => renderDispatch()));
+      resize();
+    }
+  }
+
+  async function takeOver(returnId, box) {
+    try {
+      const me = (await client.get('currentUser'))['currentUser'];
+      const origin = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
+      const change = { assignee_id: me.id };
+      if (origin.group_id) change.group_id = origin.group_id;
+      await send('PUT', '/api/v2/tickets/' + returnId + '.json', { ticket: change });
+      openTicket(returnId);
+      box.replaceWith(el('span', 'ok', 'Assumido por você'));
+    } catch (e) {
+      console.error('Falha ao assumir', e);
+      box.replaceWith(el('span', 'error', errorText(e, 'Não foi possível assumir.')));
+    }
+    resize();
+  }
+
+  // Mostra o botão, o último disparo e as respostas recebidas.
+  async function renderDispatch(message) {
+    if (!fieldId) return;
+    const nodes = message instanceof Node ? [message] : [];
+    nodes.push(button('Disparar ativo', openForm, 'btn'));
+    let again = false;
+    try {
+      const ticket = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
+      if (ticket.status === 'closed') return panel.replaceChildren();
+      const last = dispatch.history(ticket, fieldId)[0];
+      if (last) {
+        nodes.push(el('p', 'muted', 'Último disparo: ' + new Date(last.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) +
+          ' para ' + (last.kind === 'cliente' ? 'o cliente' : last.name) + ' ' + last.phone));
+        const returns = await dispatch.listReturns(ticketId, F.linked, get);
+        const list = el('ul');
+        returns.forEach((t) => {
+          const row = el('li', 'card row');
+          row.append(button('Resposta no #' + t.id, () => openTicket(t.id), 'link strong'));
+          if (dispatch.IN_PROGRESS.includes(t.status)) {
+            const b = button('Assumir', () => { b.disabled = true; takeOver(t.id, b); });
+            row.append(b);
+          } else row.append(el('span', 'status ' + t.status, logic.STATUS[t.status]));
+          list.append(row);
+        });
+        nodes.push(returns.length ? list : el('p', 'muted', 'Nenhuma resposta ainda.'));
+        if (seenReturns && returns.some((t) => !seenReturns.has(t.id))) {
+          client.invoke('notify', 'Responderam ao disparo ativo deste ticket: #' + returns[0].id, 'notice');
+        }
+        seenReturns = new Set(returns.map((t) => t.id));
+        again = Date.now() - Date.parse(last.at) < 864e5;
+      }
+    } catch (e) {
+      console.error('Falha ao ver respostas', e);
+      nodes.push(el('p', 'error', 'Não foi possível verificar as respostas.'));
+      again = true;
+    }
+    panel.replaceChildren(...nodes);
+    resize();
+    clearTimeout(renderDispatch.timer);
+    if (again) renderDispatch.timer = setTimeout(poll, REPLY_POLL_MS);
+  }
+  function poll() {
+    // Não mexe na tela com o formulário aberto nem consulta com a aba escondida.
+    if (document.hidden || panel.querySelector('input, select')) renderDispatch.timer = setTimeout(poll, REPLY_POLL_MS);
+    else renderDispatch();
+  }
+
   // Quando o agente preenche o pedido, refaz a busca sem esperar salvar.
   let timer;
   ['pai', 'filho'].forEach((k) => {
-    client.on('ticket.custom_field_' + logic.CONFIG.fields[k] + '.changed', (value) => {
+    client.on('ticket.custom_field_' + F[k] + '.changed', (value) => {
       overrides[k] = value;
       clearTimeout(timer);
       timer = setTimeout(load, 800);
@@ -144,5 +392,18 @@
     overrides = {};
     load();
   });
-  load();
+
+  (async () => {
+    try {
+      const [context, metadata] = await Promise.all([client.context(), client.metadata()]);
+      ticketId = context.ticketId;
+      fieldId = String((metadata.settings || {}).dispatchFieldId || '').replace(/\D/g, '');
+    } catch (e) {
+      console.error('Falha ao iniciar', e);
+      return show(el('p', 'error', 'Não foi possível iniciar o app. Recarregue a página.'));
+    }
+    if (!ticketId) return show(el('p', 'muted', 'Salve o ticket para usar o app.'));
+    load();
+    renderDispatch();
+  })();
 })();

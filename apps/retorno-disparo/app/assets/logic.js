@@ -1,6 +1,7 @@
 // Regras de busca, sem tela. `get(url)` recebe um caminho da API e devolve o JSON.
 // findRelated só lê; registerNote grava a tag e a nota interna.
 (function (root) {
+  const Dispatch = typeof module !== 'undefined' && module.exports ? require('./dispatch.js') : root.DispatchLogic;
   const CONFIG = {
     // Tags que identificam o retorno de um disparo ativo.
     returnTags: ['whatsapp_ativo_cx', 'whatsapp_ativo_tdv'],
@@ -51,7 +52,7 @@
     '&include=' + encodeURIComponent('tickets(users,groups)') +
     '&query=' + encodeURIComponent(query);
 
-  async function findRelated(ticketId, get, overrides) {
+  async function findRelated(ticketId, get, overrides, dispatchFieldId) {
     const ticket = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
     if (!isReturn(ticket)) return { state: 'not_return' };
 
@@ -66,11 +67,25 @@
     Object.keys(overrides || {}).forEach((k) => { orders[k] = normalizeOrder(overrides[k]); });
     let orderSource = 'ticket';
     const parent = parentId(ticket);
-    if (!orders.pai && !orders.filho && parent) {
-      const data = await get('/api/v2/tickets/show_many.json?ids=' + parent);
-      if (data.tickets && data.tickets[0]) {
-        Object.assign(orders, ordersOf(data.tickets[0]));
-        orderSource = 'disparo';
+    let requester = null;
+    const getRequester = async () => requester ||
+      (requester = (await get('/api/v2/users/' + ticket.requester_id + '.json')).user);
+    let origin = null;
+    if (parent && (dispatchFieldId || (!orders.pai && !orders.filho))) {
+      const data = await get('/api/v2/tickets/show_many.json?ids=' + parent + '&include=users,groups');
+      collect(data);
+      const p = data.tickets && data.tickets[0];
+      if (p && dispatchFieldId && Dispatch.history(p, dispatchFieldId).length) {
+        // Disparo 1:1: o "pai" é o atendimento original, não um ticket auxiliar.
+        origin = Object.assign({ ticket: p }, Dispatch.matchReturn(p, (await getRequester()).phone, dispatchFieldId));
+        if (origin.kind !== 'cliente') {
+          return { state: 'other_party', kind: origin.kind, ticketId: ticket.id, entry: origin.entry,
+            origin: { id: p.id, status: p.status, groupId: p.group_id } };
+        }
+      }
+      if (p && !orders.pai && !orders.filho) {
+        Object.assign(orders, ordersOf(p));
+        orderSource = origin ? 'origem' : 'disparo';
       }
     }
 
@@ -89,9 +104,13 @@
     }));
 
     let match = 'pedido';
+    if (origin) {
+      if (!found.size) match = 'origem';
+      found.set(origin.ticket.id, origin.ticket);
+    }
     if (!found.size) {
       match = 'telefone';
-      const user = (await get('/api/v2/users/' + ticket.requester_id + '.json')).user;
+      const user = await getRequester();
       const userIds = new Set([ticket.requester_id]);
       const digits = String(user.phone || '').replace(/\D/g, '');
       if (digits.length >= 10) {
@@ -114,6 +133,7 @@
       .sort((a, b) => RANK[a.status] - RANK[b.status] || Date.parse(b.created_at) - Date.parse(a.created_at))
       .map((t) => ({
         id: t.id,
+        isOrigin: !!origin && t.id === origin.ticket.id,
         subject: t.subject || '(sem assunto)',
         status: t.status,
         createdAt: t.created_at,
@@ -135,15 +155,16 @@
   }
 
   // Só com pedido confirmado, em ticket em andamento e ainda sem nota.
-  const shouldNote = (r) => r.state === 'found' && r.match === 'pedido' && r.inProgress && !r.noted;
+  const shouldNote = (r) => r.state === 'found' && r.match !== 'telefone' && r.inProgress && !r.noted;
 
   function noteText(r) {
     const n = r.tickets.length;
     const lines = r.tickets.slice(0, CONFIG.noteMax).map((t) =>
-      '#' + t.id + ' - ' + (STATUS[t.status] || t.status) + ' - ' + (t.group || 'Sem grupo') +
+      '#' + t.id + ' - ' + (STATUS[t.status] || t.status) + (t.isOrigin ? ' - origem do disparo' : '') + ' - ' + (t.group || 'Sem grupo') +
       ' - ' + (t.assignee || 'Sem responsável') + (t.otherRequester ? ' (outro cadastro, confira se é o mesmo cliente)' : ''));
     if (n > CONFIG.noteMax) lines.push('e mais ' + (n - CONFIG.noteMax) + ' no app');
-    return '🔁 Cliente voltou. Pedido ' + (r.orders.pai || r.orders.filho) + ' tem ' + n +
+    const about = r.match === 'pedido' ? 'Pedido ' + (r.orders.pai || r.orders.filho) + ' tem ' : 'Resposta a disparo ativo, com ';
+    return '🔁 Cliente voltou. ' + about + n +
       (n === 1 ? ' outro ticket' : ' outros tickets') + ', ' + r.active + ' em andamento:\n' + lines.join('\n');
   }
 

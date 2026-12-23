@@ -3,10 +3,22 @@
 App lateral do Zendesk. Quando o ticket tem a tag `whatsapp_ativo_cx` ou `whatsapp_ativo_tdv`,
 mostra os outros tickets do mesmo pedido, com status, grupo e responsável.
 
-**Versão 0.2.0.** Ao encontrar outro ticket do mesmo pedido, grava uma vez por ticket a tag
-`cliente_voltou` e uma nota interna, em nome de quem abriu o ticket. Não junta tickets, não muda
-status e não envia nada ao cliente. Não grava quando a relação é só pelo telefone, quando o ticket
-está resolvido ou fechado, ou enquanto o pedido digitado não foi salvo.
+**Versão 0.3.0.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
+
+O que o app grava:
+- **Cliente voltou:** uma vez por ticket, a tag `cliente_voltou` e uma nota interna. Não grava quando a relação é só
+  pelo telefone, quando o ticket está resolvido ou fechado, ou com pedido digitado e não salvo.
+- **Disparar ativo:** nota interna, campo de dados e tag que aciona o gatilho de envio. Se o gatilho não rodar, desfaz e avisa.
+- **Juntar:** o ticket de origem entra no retorno do cliente. Comentários internos, com confirmação.
+- **Copiar conversa:** mensagens da transportadora viram nota interna no ticket de origem.
+- **Assumir:** atribui a resposta ao agente e ao grupo do ticket de origem.
+
+## Configurar o disparo 1:1
+1. Criar um campo de ticket do tipo texto, `Disparo 1:1 - Dados`, só para agentes, sem incluir em formulários. Anotar o ID.
+2. Criar os 3 gatilhos de `gatilhos/`, trocando `CAMPO_ID` pelo ID do campo. Os arquivos vêm com `active: false`.
+3. Informar o ID do campo nas configurações do app. Sem ele, o botão de disparo não aparece.
+
+O telefone é livre por enquanto; a regra será definida com o time de negócio.
 
 ## Como busca
 1. Pedido Pai e Pedido Filho do ticket (ignora valores como `.`, `0` e `99`).
@@ -17,7 +29,7 @@ Ficam fora da lista os tickets criados só para o disparo e as conversas paralel
 
 ## Instalar
 Central de Administração > Aplicativos e integrações > Aplicativos de suporte > Carregar app privado,
-com o arquivo `dist/retorno-disparo-0.2.0.zip`. Restrinja aos grupos do piloto.
+com o arquivo `dist/retorno-disparo-0.3.0.zip`. Restrinja aos grupos do piloto.
 
 ## Gatilho de lembrete
 Cobre quem está com o painel de apps fechado. Criar em Objetos e regras > Gatilhos de ticket.
@@ -47,6 +59,10 @@ Cobre quem está com o painel de apps fechado. Criar em Objetos e regras > Gatil
 - O aviso só aparece com o painel de apps do ticket carregado.
 - O agente só vê os tickets que a permissão dele alcança.
 - Tickets recém-criados podem levar alguns minutos para aparecer na busca do Zendesk.
+
+- As respostas à transportadora são roteadas pelos gatilhos atuais para o grupo do fluxo de fornecedor.
+- "Encaminhado" quer dizer que o gatilho rodou, não que o WhatsApp entregou.
+- O vínculo da resposta (`child_of`) é gravado pelo fluxo do WhatsApp e precisa ser confirmado em teste real.
 
 ## Testar
 `node --test test/*.test.js`

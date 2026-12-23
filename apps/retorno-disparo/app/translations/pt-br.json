@@ -1,8 +1,14 @@
 {
   "app": {
     "name": "Cliente voltou - Retorno de Disparo Ativo",
-    "short_description": "Avisa quando o cliente que respondeu a um disparo ativo já tem outro ticket do mesmo pedido.",
-    "long_description": "Busca outros tickets do mesmo pedido e mostra status, grupo e responsável. Registra uma nota interna e a tag cliente_voltou uma vez por ticket. Não junta tickets.",
-    "installation_instructions": "Restrinja o app aos grupos do piloto durante a instalação."
+    "short_description": "Dispara WhatsApp 1:1 a partir do ticket e avisa quando o cliente volta.",
+    "long_description": "Dispara um template para o cliente ou a transportadora, liga a resposta ao ticket de origem, junta o retorno do cliente e copia a conversa da transportadora como nota interna.",
+    "installation_instructions": "Restrinja o app aos grupos do piloto durante a instalação.",
+    "parameters": {
+      "dispatchFieldId": {
+        "label": "ID do campo \"Disparo 1:1 - Dados\"",
+        "helpText": "Campo de texto do ticket usado pelos gatilhos de envio. Vazio: o botão de disparo não aparece."
+      }
+    }
   }
 }
