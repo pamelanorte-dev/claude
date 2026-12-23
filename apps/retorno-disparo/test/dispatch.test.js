@@ -108,3 +108,36 @@ test('texto da prévia é igual ao registrado pelos gatilhos', () => {
     assert.equal(t.conditions.all[1].value, D.TAG + k); assert.equal(t.active, false);
   }
 });
+
+function phoneWorld(tickets, users) {
+  return async (url) => {
+    const q = new URL('http://x' + url).searchParams.get('query'); let m;
+    if (/show_many/.test(url)) return { tickets: tickets.filter((t) => t.id === +/ids=(\d+)/.exec(url)[1]) };
+    if ((m = /tickets\/(\d+)\.json/.exec(url))) return { ticket: tickets.find((t) => t.id === +m[1]) };
+    if ((m = /users\/(\d+)\.json/.exec(url))) return { user: users.find((u) => u.id === +m[1]) };
+    if (/requested/.test(url)) return { tickets: [] };
+    if ((m = /custom_field_(\d+):"(.+)"/.exec(q))) {
+      const r = tickets.filter((t) => t.custom_fields.some((c) => c.id === +m[1] && String(c.value || '').includes(m[2])));
+      return { results: r, count: r.length };
+    }
+    if ((m = /phone:"(.+)"/.exec(q))) return { results: users.filter((u) => u.phone === m[1]) };
+    if ((m = /requester:(\d+)/.exec(q))) return { results: tickets.filter((t) => t.requester_id === +m[1] && t.via.channel === 'whatsapp') };
+    throw new Error(url);
+  };
+}
+test('sem child_of nem tag, liga pelo telefone ao disparo mais recente', async () => {
+  const d = (at, k = 'cliente_retomada') => '+5541999990000|Ana|12345678|' + k + '|' + at;
+  const users = [{ id: 1, phone: '+554199990000' }, { id: 9, phone: '+5511900000000' }];
+  const reply = tk(5, { created_at: '2026-12-23T12:05:00Z' });
+  const old = tk(1, { via: { channel: 'web' }, requester_id: 9, disp: d('2026-12-23T10:00:00Z') });
+  const recent = tk(2, { via: { channel: 'web' }, requester_id: 9, disp: d('2026-12-23T12:00:00Z') });
+  const later = tk(3, { via: { channel: 'web' }, requester_id: 9, disp: d('2026-12-23T12:06:00Z') });
+  const get = phoneWorld([reply, old, recent, later], users);
+  const r = await L.findRelated(5, get, {}, FID);
+  assert.equal(r.tickets.find((t) => t.isOrigin).id, 2); assert.equal(r.ambiguous, true);
+  assert.deepEqual((await D.listReturns(recent, FID, F.linked, get)).map((t) => t.id), [5]);
+  assert.deepEqual(await D.listReturns(old, FID, F.linked, get), []);
+  assert.deepEqual(await D.listReturns(later, FID, F.linked, get), []);
+  const expired = phoneWorld([reply, tk(1, { requester_id: 9, disp: d('2026-12-10T10:00:00Z') })], users);
+  assert.equal((await L.findRelated(5, expired, {}, FID)).state, 'not_return');
+});

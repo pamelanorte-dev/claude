@@ -3,7 +3,7 @@
 App lateral do Zendesk. Quando o ticket tem a tag `whatsapp_ativo_cx` ou `whatsapp_ativo_tdv`,
 mostra os outros tickets do mesmo pedido, com status, grupo e responsável.
 
-**Versão 0.4.1.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
+**Versão 0.5.0.** Também dispara WhatsApp 1:1 a partir de qualquer ticket.
 
 O que o app grava:
 - **Cliente voltou:** uma vez por ticket, a tag `cliente_voltou` e uma nota interna. Não grava quando a relação é só
@@ -39,7 +39,7 @@ Ficam fora da lista os tickets criados só para o disparo e as conversas paralel
 
 ## Instalar
 Central de Administração > Aplicativos e integrações > Aplicativos de suporte > Carregar app privado,
-com o arquivo `dist/retorno-disparo-0.4.1.zip`. Restrinja aos grupos do piloto.
+com o arquivo `dist/retorno-disparo-0.5.0.zip`. Restrinja aos grupos do piloto.
 
 ## Gatilho de lembrete
 Cobre quem está com o painel de apps fechado. Criar em Objetos e regras > Gatilhos de ticket.
@@ -72,7 +72,8 @@ Cobre quem está com o painel de apps fechado. Criar em Objetos e regras > Gatil
 
 - As respostas à transportadora são roteadas pelos gatilhos atuais para o grupo do fluxo de fornecedor.
 - "Encaminhado" quer dizer que o gatilho rodou, não que o WhatsApp entregou.
-- O vínculo da resposta (`child_of`) é gravado pelo fluxo do WhatsApp e precisa ser confirmado em teste real.
+- A resposta é ligada à origem por `child_of` ou, se faltar, pelo telefone do disparo mais recente (até 7 dias).
+- Se já houver conversa aberta com o mesmo número, a resposta cai nela e não é reconhecida como retorno.
 
 ## Testar
 `node --test test/*.test.js`

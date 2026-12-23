@@ -17,6 +17,7 @@
   };
   const TAG = 'disparo_1a1_';
   const KEEP = 10;
+  const REPLY_WINDOW = 7 * 864e5;
   const IN_PROGRESS = ['new', 'open', 'pending', 'hold'];
 
   // Brasil: aceita com ou sem 55. Devolve +55DDDNUMERO ou ''.
@@ -105,10 +106,56 @@
     return { kind: entry ? entry.kind : 'desconhecido', entry: entry || null };
   }
 
-  async function listReturns(ticketId, linkedFieldId, get) {
-    const data = await get('/api/v2/search.json?per_page=100&sort_by=created_at&sort_order=desc&query=' +
-      encodeURIComponent('type:ticket custom_field_' + linkedFieldId + ':"child_of:' + ticketId + '"'));
-    return data.results.filter((t) => fieldValue(t, linkedFieldId).trim() === 'child_of:' + ticketId);
+  // Mesmo número com e sem o nono dígito.
+  function phoneVariants(value) {
+    const p = normalizePhone(value);
+    if (!p) return [];
+    const ddd = p.slice(0, 5); const rest = p.slice(5);
+    if (rest.length === 8) return [p, ddd + '9' + rest];
+    return rest[0] === '9' ? [p, ddd + rest.slice(1)] : [p];
+  }
+  const search = async (query, get) => (await get('/api/v2/search.json?per_page=100&sort_by=created_at&sort_order=desc&query=' +
+    encodeURIComponent(query))).results;
+
+  // Disparo mais recente para este telefone antes de a resposta chegar.
+  // Usado quando o fluxo do WhatsApp não marca o ticket de origem.
+  async function findOrigin(reply, phone, fieldId, get) {
+    const key = phoneKey(phone);
+    if (!key) return null;
+    const found = await Promise.all(phoneVariants(phone).map((p) =>
+      search('type:ticket custom_field_' + fieldId + ':"' + p + '"', get)));
+    const created = Date.parse(reply.created_at);
+    const hits = new Map();
+    found.flat().filter((t) => t.id !== reply.id).forEach((t) => {
+      const at = Math.max(...history(t, fieldId).filter((e) => phoneKey(e.phone) === key)
+        .map((e) => Date.parse(e.at)).filter((x) => x <= created && created - x <= REPLY_WINDOW));
+      if (at > 0) hits.set(t.id, { ticket: t, at });
+    });
+    const list = [...hits.values()].sort((a, b) => b.at - a.at);
+    return list.length ? { ticket: list[0].ticket, ambiguous: list.length > 1 } : null;
+  }
+
+  async function listReturns(ticket, fieldId, linkedFieldId, get) {
+    const mine = 'child_of:' + ticket.id;
+    const linked = (await search('type:ticket custom_field_' + linkedFieldId + ':"' + mine + '"', get))
+      .filter((t) => fieldValue(t, linkedFieldId).trim() === mine);
+    const out = new Map(linked.map((t) => [t.id, t]));
+    const phones = new Map(history(ticket, fieldId).map((e) => [phoneKey(e.phone), e]));
+    for (const [key, entry] of phones) {
+      const users = (await Promise.all(phoneVariants(entry.phone).map((p) => search('type:user phone:"' + p + '"', get))))
+        .flat().filter((u) => phoneKey(u.phone) === key);
+      const ids = [...new Set(users.map((u) => u.id))].slice(0, 5);
+      const oldest = history(ticket, fieldId).filter((e) => phoneKey(e.phone) === key).pop().at;
+      for (const id of ids) {
+        const tickets = await search('type:ticket via:whatsapp requester:' + id + ' created>' + oldest.slice(0, 19) + 'Z', get);
+        for (const t of tickets) {
+          if (out.has(t.id) || t.id === ticket.id || /^child_of:\d+$/.test(fieldValue(t, linkedFieldId).trim())) continue;
+          const origin = await findOrigin(t, entry.phone, fieldId, get);
+          if (origin && origin.ticket.id === ticket.id) out.set(t.id, t);
+        }
+      }
+    }
+    return [...out.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   }
 
   // Origem entra no retorno, que é onde está a conversa ativa. Comentários sempre internos.
@@ -158,7 +205,7 @@
     return fresh.length;
   }
 
-  const api = { TEMPLATES, TAG, IN_PROGRESS, normalizePhone, phoneKey, cleanName, history, validate, request, confirmSent, matchReturn, listReturns, merge, copyReplies };
+  const api = { TEMPLATES, TAG, IN_PROGRESS, normalizePhone, phoneKey, cleanName, history, validate, request, confirmSent, matchReturn, phoneVariants, findOrigin, listReturns, merge, copyReplies };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DispatchLogic = api;
 })(this);

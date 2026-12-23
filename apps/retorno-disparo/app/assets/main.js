@@ -7,6 +7,7 @@
   const panel = document.getElementById('dispatch');
   let F = null;
   const PAGE = 5;
+  const AMBIGUOUS = 'Outro ticket também disparou para este número. Confira se a origem é esta.';
   const REPLY_POLL_MS = 60000;
   let overrides = {};
   let run = 0;
@@ -85,6 +86,7 @@
     }
     if (t.isOrigin) {
       c.append(el('div', 'meta', 'Origem do disparo'));
+      if (r.ambiguous) c.append(el('div', 'warn', AMBIGUOUS));
       if (!r.inProgress) return c;
       if (dispatch.IN_PROGRESS.includes(t.status)) {
         c.append(confirmAction('Juntar neste ticket',
@@ -124,6 +126,7 @@
         ? r.entry.name + (r.entry.order ? ', pedido ' + r.entry.order : '')
         : 'O telefone não bate com os disparos do ticket de origem. Confira quem respondeu.')
     );
+    if (r.ambiguous) head.append(el('div', 'warn', AMBIGUOUS));
     const nodes = [head, button('Abrir o ticket de origem #' + r.origin.id, () => openTicket(r.origin.id))];
     if (carrier) {
       nodes.push(
@@ -343,7 +346,7 @@
       if (last) {
         nodes.push(el('p', 'muted', 'Último disparo: ' + new Date(last.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) +
           ' para ' + (last.kind === 'cliente' ? 'o cliente' : last.name) + ' ' + last.phone));
-        const returns = await dispatch.listReturns(ticketId, F.linked, get);
+        const returns = await dispatch.listReturns(ticket, fieldId, F.linked, get);
         const list = el('ul');
         returns.forEach((t) => {
           const row = el('li', 'card row');

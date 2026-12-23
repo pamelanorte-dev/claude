@@ -65,7 +65,8 @@
 
   async function findRelated(ticketId, get, overrides, dispatchFieldId) {
     const ticket = (await get('/api/v2/tickets/' + ticketId + '.json')).ticket;
-    if (!isReturn(ticket)) return { state: 'not_return' };
+    const whatsapp = ticket.via && ticket.via.channel === 'whatsapp';
+    if (!isReturn(ticket) && !(whatsapp && dispatchFieldId)) return { state: 'not_return' };
 
     const names = { users: {}, groups: {} };
     const collect = (data) => {
@@ -77,11 +78,17 @@
     const orders = ordersOf(ticket);
     Object.keys(overrides || {}).forEach((k) => { orders[k] = normalizeOrder(overrides[k]); });
     let orderSource = 'ticket';
-    const parent = parentId(ticket);
+    let parent = parentId(ticket);
+    let ambiguous = false;
     let requester = null;
     const getRequester = async () => requester ||
       (requester = (await get('/api/v2/users/' + ticket.requester_id + '.json')).user);
     let origin = null;
+    if (!parent && whatsapp && dispatchFieldId) {
+      const byPhone = await Dispatch.findOrigin(ticket, (await getRequester()).phone, dispatchFieldId, get);
+      if (byPhone) { parent = byPhone.ticket.id; ambiguous = byPhone.ambiguous; }
+    }
+    if (!isReturn(ticket) && !parent) return { state: 'not_return' };
     if (parent && (dispatchFieldId || (!orders.pai && !orders.filho))) {
       const data = await get('/api/v2/tickets/show_many.json?ids=' + parent + '&include=users,groups');
       collect(data);
@@ -90,10 +97,11 @@
         // Disparo 1:1: o "pai" é o atendimento original, não um ticket auxiliar.
         origin = Object.assign({ ticket: p }, Dispatch.matchReturn(p, (await getRequester()).phone, dispatchFieldId));
         if (origin.kind !== 'cliente') {
-          return { state: 'other_party', kind: origin.kind, ticketId: ticket.id, entry: origin.entry,
+          return { state: 'other_party', kind: origin.kind, ambiguous, ticketId: ticket.id, entry: origin.entry,
             origin: { id: p.id, status: p.status, groupId: p.group_id } };
         }
       }
+      if (!isReturn(ticket) && !origin) return { state: 'not_return' };
       if (p && !orders.pai && !orders.filho) {
         Object.assign(orders, ordersOf(p));
         orderSource = origin ? 'origem' : 'disparo';
@@ -160,7 +168,7 @@
       ticketId: ticket.id,
       noted: (ticket.tags || []).includes(CONFIG.noteTag),
       inProgress: RANK[ticket.status] === 0,
-      match, orders, orderSource, truncated, tickets,
+      match, ambiguous, orders, orderSource, truncated, tickets,
       active: tickets.filter((t) => RANK[t.status] === 0).length
     };
   }
