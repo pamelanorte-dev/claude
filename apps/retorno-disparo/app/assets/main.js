@@ -2,11 +2,12 @@
   const client = ZAFClient.init();
   const logic = window.RetornoLogic;
   const app = document.getElementById('app');
-  const STATUS = { new: 'Novo', open: 'Aberto', pending: 'Pendente', hold: 'Em espera', solved: 'Resolvido', closed: 'Fechado' };
+  const STATUS = logic.STATUS;
   const PAGE = 5;
-  const overrides = {};
+  let overrides = {};
   let run = 0;
   let notified = false;
+  let noting = false;
 
   // textContent em tudo: nome e assunto vêm do cliente.
   function el(tag, cls, text) {
@@ -94,6 +95,23 @@
     }
   }
 
+  async function note(r) {
+    // Pedido digitado e não salvo pode estar incompleto: só grava depois de salvar.
+    if (noting || Object.keys(overrides).length || !logic.shouldNote(r)) return;
+    noting = true;
+    const send = (type, url, body) =>
+      client.request({ url, type, contentType: 'application/json', data: JSON.stringify(body) });
+    try {
+      await logic.registerNote(r, send);
+      app.append(el('p', 'muted', 'Nota interna registrada neste ticket.'));
+    } catch (e) {
+      console.error('Falha ao registrar nota', e);
+      noting = false;
+      app.append(el('p', 'error', 'Não foi possível registrar a nota interna.'));
+    }
+    resize();
+  }
+
   async function load() {
     const current = ++run;
     show(el('p', 'muted', 'Buscando outros tickets…'));
@@ -102,7 +120,9 @@
       if (!ticketId) return show(el('p', 'muted', 'Salve o ticket para buscar.'));
       const get = (url) => client.request({ url, type: 'GET', dataType: 'json' });
       const result = await logic.findRelated(ticketId, get, overrides);
-      if (current === run) render(result);
+      if (current !== run) return;
+      render(result);
+      await note(result);
     } catch (e) {
       console.error('Falha na busca', e);
       if (current !== run) return;
@@ -118,6 +138,11 @@
       clearTimeout(timer);
       timer = setTimeout(load, 800);
     });
+  });
+  client.on('ticket.submit.done', () => {
+    clearTimeout(timer);
+    overrides = {};
+    load();
   });
   load();
 })();

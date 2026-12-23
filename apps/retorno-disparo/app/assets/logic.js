@@ -1,5 +1,5 @@
 // Regras de busca, sem tela. `get(url)` recebe um caminho da API e devolve o JSON.
-// Só faz leituras (GET).
+// findRelated só lê; registerNote grava a tag e a nota interna.
 (function (root) {
   const CONFIG = {
     // Tags que identificam o retorno de um disparo ativo.
@@ -7,9 +7,12 @@
     fields: { pai: 33462945946907, filho: 33669974881435, linked: 36678792110747 },
     // Tickets criados só para fazer o disparo (nunca são a conversa com o cliente).
     dispatchTag: /^(disparo_ativo|ticket_enviado_disparo|criado_via_app_disparo)/,
+    noteTag: 'cliente_voltou',
+    noteMax: 5,
     phoneDays: 90,
     maxPhoneUsers: 5
   };
+  const STATUS = { new: 'Novo', open: 'Aberto', pending: 'Pendente', hold: 'Em espera', solved: 'Resolvido', closed: 'Fechado' };
   const RANK = { new: 0, open: 0, pending: 0, hold: 0, solved: 1, closed: 2 };
 
   const field = (ticket, id) => {
@@ -123,12 +126,42 @@
 
     return {
       state: tickets.length ? 'found' : 'none',
+      ticketId: ticket.id,
+      noted: (ticket.tags || []).includes(CONFIG.noteTag),
+      inProgress: RANK[ticket.status] === 0,
       match, orders, orderSource, truncated, tickets,
       active: tickets.filter((t) => RANK[t.status] === 0).length
     };
   }
 
-  const api = { CONFIG, normalizeOrder, parentId, isAuxiliary, isReturn, findRelated };
+  // Só com pedido confirmado, em ticket em andamento e ainda sem nota.
+  const shouldNote = (r) => r.state === 'found' && r.match === 'pedido' && r.inProgress && !r.noted;
+
+  function noteText(r) {
+    const n = r.tickets.length;
+    const lines = r.tickets.slice(0, CONFIG.noteMax).map((t) =>
+      '#' + t.id + ' - ' + (STATUS[t.status] || t.status) + ' - ' + (t.group || 'Sem grupo') +
+      ' - ' + (t.assignee || 'Sem responsável') + (t.otherRequester ? ' (outro cadastro, confira se é o mesmo cliente)' : ''));
+    if (n > CONFIG.noteMax) lines.push('e mais ' + (n - CONFIG.noteMax) + ' no app');
+    return '🔁 Cliente voltou. Pedido ' + (r.orders.pai || r.orders.filho) + ' tem ' + n +
+      (n === 1 ? ' outro ticket' : ' outros tickets') + ', ' + r.active + ' em andamento:\n' + lines.join('\n');
+  }
+
+  // `send(method, url, body)`. A tag vem antes para que outra abertura não repita a nota;
+  // se a nota falhar, a tag sai e a próxima abertura tenta de novo.
+  async function registerNote(r, send) {
+    const base = '/api/v2/tickets/' + r.ticketId;
+    const tags = { tags: [CONFIG.noteTag] };
+    await send('PUT', base + '/tags.json', tags);
+    try {
+      await send('PUT', base + '.json', { ticket: { comment: { body: noteText(r), public: false } } });
+    } catch (e) {
+      await send('DELETE', base + '/tags.json', tags).catch(() => {});
+      throw e;
+    }
+  }
+
+  const api = { STATUS, shouldNote, noteText, registerNote, CONFIG, normalizeOrder, parentId, isAuxiliary, isReturn, findRelated };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RetornoLogic = api;
 })(this);

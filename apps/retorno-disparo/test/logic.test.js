@@ -66,3 +66,27 @@ test('usa pedido digitado e ainda não salvo', async () => {
 test('falha da API aparece como erro', async () => {
   await assert.rejects(L.findRelated(1, async () => { throw new Error('429'); }));
 });
+
+test('nota só com pedido, ticket em andamento e sem tag', async () => {
+  const pai = '12345678';
+  const go = async (o, other = { pai, req: 2 }) => {
+    const r = await L.findRelated(1, fake([mk(1, { pai, tags: cx, ...o }), mk(2, other)]).get);
+    return L.shouldNote(r);
+  };
+  assert.equal(await go({}), true);
+  assert.equal(await go({ tags: [...cx, 'cliente_voltou'] }), false);
+  assert.equal(await go({ status: 'solved' }), false);
+  assert.equal(await go({ pai: '' }, { req: 1 }), false);
+});
+test('nota é interna, vem depois da tag, e a tag sai se a nota falhar', async () => {
+  const r = await L.findRelated(1, fake([mk(1, { pai: '12345678', tags: cx }), mk(2, { pai: '12345678', req: 2 })]).get);
+  let calls = [];
+  await L.registerNote(r, async (...a) => { calls.push(a); });
+  assert.deepEqual(calls.map((c) => c[0] + c[1]), ['PUT/api/v2/tickets/1/tags.json', 'PUT/api/v2/tickets/1.json']);
+  assert.deepEqual(Object.keys(calls[1][2].ticket), ['comment']);
+  assert.equal(calls[1][2].ticket.comment.public, false);
+  assert.match(calls[1][2].ticket.comment.body, /Pedido 12345678 tem 1 outro ticket, 1 em andamento:\n#2 - Aberto/);
+  calls = [];
+  await assert.rejects(L.registerNote(r, async (...a) => { calls.push(a); if (calls.length === 2) throw new Error('403'); }));
+  assert.equal(calls[2][0], 'DELETE');
+});
